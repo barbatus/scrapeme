@@ -1,0 +1,95 @@
+.PHONY: install api worker-scrape worker-agent workers migrate migration-generate lint typecheck \
+       docker-up docker-down docker-build deploy-hetzner update-ip-hetzner terraform-plan terraform-apply \
+       connect-staging-db connect-prod-db stop-workers-hetzner start-workers-hetzner watch-logs-hetzner
+
+install:
+	poetry install --no-root
+
+api:
+	uvicorn app.server:app --host 0.0.0.0 --port 8000 --reload
+
+worker-scrape:
+	celery -A app.pipeline.worker:scraper_app worker \
+		--pool=prefork --concurrency=2 \
+		-Q scrape -n scrape@%h \
+		--loglevel=info
+
+worker-agent:
+	celery -A app.pipeline.worker:agents_app worker \
+		--pool=threads --concurrency=50 \
+		-Q agent,admin -n agent@%h \
+		--loglevel=info -B
+
+workers:
+	make worker-scrape & make worker-agent
+
+migrate:
+	alembic upgrade head
+
+migration-generate:
+	alembic revision --autogenerate -m "$(m)"
+
+lint:
+	ruff check . --fix
+	ruff format .
+
+typecheck:
+	poetry run mypy app/
+
+format:
+	poetry run ruff format app alembic
+	poetry run ruff check --fix --unsafe-fixes app alembic
+
+docker-up:
+	docker compose up -d
+
+docker-down:
+	docker compose down
+
+docker-build:
+	docker compose build
+
+DEPLOY_ENV ?= staging
+TF_DIR = deployment/environments/hetzner
+NAMESPACE_PROD = scrapeme
+NAMESPACE_STAGING = scrapeme-staging
+
+deploy-hetzner:
+	@echo "Deploying to Hetzner ($(DEPLOY_ENV))..."
+	./scripts/deploy-hetzner.sh $(DEPLOY_ENV)
+
+update-ip-hetzner:
+	cd $(TF_DIR) && ./update-ip.sh
+
+terraform-plan:
+	cd $(TF_DIR) && terraform plan
+
+terraform-apply:
+	cd $(TF_DIR) && terraform apply
+
+stop-workers-hetzner:
+	@NS=$$([ "$(DEPLOY_ENV)" = "production" ] && echo "$(NAMESPACE_PROD)" || echo "$(NAMESPACE_STAGING)"); \
+	kubectl -n $$NS annotate scaledobject --all autoscaling.keda.sh/paused-replicas="0" --overwrite
+
+start-workers-hetzner:
+	@NS=$$([ "$(DEPLOY_ENV)" = "production" ] && echo "$(NAMESPACE_PROD)" || echo "$(NAMESPACE_STAGING)"); \
+	kubectl -n $$NS annotate scaledobject --all autoscaling.keda.sh/paused-replicas- --overwrite
+
+connect-staging-db:
+	kubectl -n $(NAMESPACE_STAGING) port-forward svc/postgres 5433:5432
+
+connect-prod-db:
+	kubectl -n $(NAMESPACE_PROD) port-forward svc/postgres 5434:5432
+
+watch-logs-hetzner:
+	@NS=$$([ "$(DEPLOY_ENV)" = "production" ] && echo "$(NAMESPACE_PROD)" || echo "$(NAMESPACE_STAGING)"); \
+	kubectl -n $$NS logs -f -l app=scrapeme --all-containers=true --max-log-requests=10
+
+kill-tasks-hetzner:
+	@NS=$$([ "$(DEPLOY_ENV)" = "production" ] && echo "$(NAMESPACE_PROD)" || echo "$(NAMESPACE_STAGING)"); \
+	kubectl -n $$NS exec deploy/scrapeme-agents -- celery -A app.pipeline.worker:agents_app purge -f
+
+purge-queues-hetzner:
+	@NS=$$([ "$(DEPLOY_ENV)" = "production" ] && echo "$(NAMESPACE_PROD)" || echo "$(NAMESPACE_STAGING)"); \
+	kubectl -n $$NS exec deploy/scrapeme-agents -- celery -A app.pipeline.worker:agents_app purge -f && \
+	kubectl -n $$NS exec deploy/scrapeme-scrape -- celery -A app.pipeline.worker:scraper_app purge -f

@@ -1,0 +1,76 @@
+[tool.poetry]
+name = "scrapeme"
+version = "0.1.0"
+description = "ScrapeMe - Web scraping and LLM extraction API"
+authors = []
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.12"
+fastapi = "^0.115.0"
+uvicorn = { extras = ["standard"], version = "^0.35.0" }
+pydantic = "^2.10.0"
+pydantic-settings = "^2.7.0"
+pydantic-ai = {extras = ["openai"], version = "^1.58.0"}
+sqlalchemy = { extras = ["asyncio"], version = "^2.0.0" }
+asyncpg = "^0.30.0"
+psycopg2-binary = "^2.9.0"
+alembic = "^1.13.0"
+celery = { extras = ["librabbitmq"], version = "^5.4.0" }
+kombu = "^5.4.0"
+httpx = "^0.28.0"
+structlog = "^24.4.0"
+tiktoken = "^0.12.0"
+beautifulsoup4 = "^4.12.0"
+lxml = "^5.3.0"
+jinja2 = "^3.1.0"
+markdownify = "^0.14.0"
+hrequests = {extras = ["all"], git = "https://github.com/barbatus/hrequests", rev = "33a083bb1962dbdf2333ddd11aa62050f104373a"}
+camoufox = {extras = ["geoip"], version = "^0.4.11"}
+capsolver-python = "^1.0.0"
+prometheus-client = "^0.21.0"
+sentry-sdk = { extras = ["fastapi", "celery"], version = "^2.0.0" }
+
+[tool.poetry.group.dev.dependencies]
+ruff = "^0.8.0"
+mypy = "^1.13.0"
+celery-types = "^0.26.0"
+pytest = "^8.0.0"
+pytest-asyncio = "^0.24.0"
+testcontainers = "^4.14.1"
+pytest-timeout = "^2.4.0"
+nest-asyncio = "^1.6.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+mypy_path = "typings"
+exclude = [".venv", "__pycache__"]
+
+[[tool.mypy.overrides]]
+module = [
+    "markdownify.*",
+    "capsolver.*",
+    "capsolver_python.*",
+    "camoufox.*",
+    "prometheus_client.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

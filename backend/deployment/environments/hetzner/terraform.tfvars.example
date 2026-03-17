@@ -1,0 +1,12 @@
+hcloud_token         = ""
+image                = "ghcr.io/YOUR_USERNAME/scrapeme:latest"
+ghcr_username        = ""
+ghcr_token           = ""
+db_password          = ""
+staging_db_password  = ""
+rabbitmq_password    = ""
+staging_rabbitmq_password = ""
+openrouter_api_key   = ""
+capsolver_api_key    = ""
+grafana_password     = "admin"
+allowed_ips          = ["YOUR_IP/32"]

@@ -1,0 +1,255 @@
+variable "namespace" {
+  type = string
+}
+
+variable "image" {
+  type = string
+}
+
+variable "env_name" {
+  type = string
+}
+
+variable "db_password" {
+  type      = string
+  sensitive = true
+}
+
+variable "rabbitmq_password" {
+  type      = string
+  sensitive = true
+  default   = "guest"
+}
+
+variable "openrouter_api_key" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
+variable "capsolver_api_key" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
+variable "proxy_url" {
+  type    = string
+  default = ""
+}
+
+variable "proxy_username" {
+  type    = string
+  default = ""
+}
+
+variable "proxy_pwd" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
+variable "cdp_url" {
+  type    = string
+  default = ""
+}
+
+variable "sentry_dsn" {
+  type    = string
+  default = ""
+}
+
+variable "logfire_token" {
+  type    = string
+  default = ""
+}
+
+variable "ghcr_username" {
+  type = string
+}
+
+variable "ghcr_token" {
+  type      = string
+  sensitive = true
+}
+
+variable "install_monitoring" {
+  type    = bool
+  default = false
+}
+
+variable "install_keda" {
+  type    = bool
+  default = false
+}
+
+variable "grafana_password" {
+  type      = string
+  sensitive = true
+  default   = "admin"
+}
+
+variable "lb_ip" {
+  type    = string
+  default = ""
+}
+
+variable "env_prefix" {
+  type    = string
+  default = "prod"
+}
+
+# Namespace
+module "namespace" {
+  source = "../namespace"
+  name   = var.namespace
+}
+
+# GHCR Pull Secret
+resource "kubernetes_secret" "ghcr" {
+  metadata {
+    name      = "ghcr-credentials"
+    namespace = module.namespace.name
+  }
+
+  type = "kubernetes.io/dockerconfigjson"
+
+  data = {
+    ".dockerconfigjson" = jsonencode({
+      auths = {
+        "ghcr.io" = {
+          username = var.ghcr_username
+          password = var.ghcr_token
+          auth     = base64encode("${var.ghcr_username}:${var.ghcr_token}")
+        }
+      }
+    })
+  }
+}
+
+# ConfigMap
+resource "kubernetes_config_map" "pipeline_config" {
+  metadata {
+    name      = "scrapeme-config"
+    namespace = module.namespace.name
+  }
+
+  data = {
+    ENV_NAME               = var.env_name
+    LOG_LEVEL              = "INFO"
+    APP_DB_HOST            = module.postgres.host
+    APP_DB_PORT            = tostring(module.postgres.port)
+    APP_DB_USERNAME        = "postgres"
+    APP_DB_PASSWORD        = var.db_password
+    APP_DB_DATABASE        = "scrapeme"
+    APP_DB_SSL             = "false"
+    RABBITMQ_HOST          = module.rabbitmq.host
+    RABBITMQ_PORT          = tostring(module.rabbitmq.port)
+    RABBITMQ_USERNAME      = "guest"
+    RABBITMQ_PASSWORD      = var.rabbitmq_password
+    RABBITMQ_VHOST         = "/"
+    OPENROUTER_API_KEY     = var.openrouter_api_key
+    CAPSOLVER_API_KEY      = var.capsolver_api_key
+    PROXY_URL              = var.proxy_url
+    PROXY_USERNAME         = var.proxy_username
+    PROXY_PWD              = var.proxy_pwd
+    CDP_URL                = var.cdp_url
+    SENTRY_DSN             = var.sentry_dsn
+    LOGFIRE_TOKEN          = var.logfire_token
+  }
+}
+
+# PostgreSQL
+module "postgres" {
+  source      = "../postgres"
+  namespace   = module.namespace.name
+  db_name     = "scrapeme"
+  db_password = var.db_password
+}
+
+# RabbitMQ
+module "rabbitmq" {
+  source            = "../rabbitmq"
+  namespace         = module.namespace.name
+  rabbitmq_password = var.rabbitmq_password
+}
+
+# API
+module "api" {
+  source            = "../api"
+  namespace         = module.namespace.name
+  image             = var.image
+  config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
+}
+
+# Agent Worker
+module "agents_worker" {
+  source            = "../worker"
+  namespace         = module.namespace.name
+  image             = var.image
+  name              = "agents"
+  celery_app        = "app.pipeline.worker:agents_app"
+  pool              = "threads"
+  concurrency       = 50
+  queues            = "agent,admin"
+  beat_enabled      = true
+  config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
+  cpu_request       = "500m"
+  cpu_limit         = "1"
+  memory_request    = "1Gi"
+  memory_limit      = "3.5Gi"
+}
+
+# Scrape Worker
+module "scrape_worker" {
+  source            = "../worker"
+  namespace         = module.namespace.name
+  image             = var.image
+  name              = "scrape"
+  celery_app        = "app.pipeline.worker:scraper_app"
+  pool              = "prefork"
+  concurrency       = 2
+  queues            = "scrape"
+  beat_enabled      = false
+  config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
+  cpu_request       = "1"
+  cpu_limit         = "2.5"
+  memory_request    = "2Gi"
+  memory_limit      = "4Gi"
+}
+
+# KEDA
+module "keda" {
+  source           = "../keda"
+  namespace        = module.namespace.name
+  install_operator = var.install_keda
+  rabbitmq_host    = module.rabbitmq.host
+  rabbitmq_password = var.rabbitmq_password
+}
+
+# Monitoring Stack
+module "monitoring_stack" {
+  source           = "../monitoring-stack"
+  namespace        = module.namespace.name
+  install          = var.install_monitoring
+  grafana_password = var.grafana_password
+}
+
+# Monitoring Exporters
+module "monitoring" {
+  source            = "../monitoring"
+  namespace         = module.namespace.name
+  rabbitmq_host     = module.rabbitmq.host
+  rabbitmq_password = var.rabbitmq_password
+}
+
+# Ingress
+module "ingress" {
+  source     = "../ingress"
+  namespace  = module.namespace.name
+  lb_ip      = var.lb_ip
+  env_prefix = var.env_prefix
+}

@@ -1,0 +1,196 @@
+"""Service layer for graph execution state persistence."""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select, update
+
+from app.db import close_sync_session, get_sync_session
+from app.db.models import Execution, ExecutionStatus
+
+logger = logging.getLogger(__name__)
+
+
+class GraphExecutionService:
+    def create(
+        self,
+        execution_id: str,
+        graph_type: str,
+        *,
+        urls: list[str],
+        prompt: str | None = None,
+        schema_json: dict[str, object] | None = None,
+        models: list[str] | None = None,
+        use_proxy: bool = False,
+    ) -> str:
+        """Create a new execution record and return its ID."""
+        from app.db.models import GraphType
+
+        session = get_sync_session()
+        try:
+            execution = Execution(
+                id=execution_id,
+                graph_type=GraphType(graph_type),
+                status=ExecutionStatus.PENDING,
+                urls=urls,
+                prompt=prompt,
+                schema_json=schema_json,
+                models=models,
+                details={"use_proxy": use_proxy},
+            )
+            session.add(execution)
+            session.commit()
+            return execution_id
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            close_sync_session()
+
+    def save_state(
+        self,
+        execution_id: str,
+        state_json: dict[str, object],
+        *,
+        current_node: str | None = None,
+        current_node_progress: int | None = None,
+    ) -> None:
+        """Persist graph state between ticks."""
+        session = get_sync_session()
+        try:
+            values: dict[str, Any] = {"state_json": state_json}
+            if current_node is not None:
+                values["current_node"] = current_node
+            if current_node_progress is not None:
+                values["current_node_progress"] = current_node_progress
+            session.execute(update(Execution).where(Execution.id == execution_id).values(**values))
+            session.commit()
+        finally:
+            close_sync_session()
+
+    def load_state(self, execution_id: str) -> tuple[dict[str, object], str | None]:
+        """Load state_json and current_node for an execution."""
+        session = get_sync_session()
+        try:
+            stmt = select(Execution.state_json, Execution.current_node).where(Execution.id == execution_id)
+            row = session.execute(stmt).one_or_none()
+            if row is None:
+                raise ValueError(f"Execution {execution_id} not found")
+            return row[0], row[1]
+        finally:
+            close_sync_session()
+
+    def get(self, execution_id: str) -> Execution:
+        """Fetch a full execution record."""
+        session = get_sync_session()
+        try:
+            execution = session.get(Execution, execution_id)
+            if execution is None:
+                raise ValueError(f"Execution {execution_id} not found")
+            return execution
+        finally:
+            close_sync_session()
+
+    def get_status(self, execution_id: str) -> str | None:
+        """Check execution status."""
+        session = get_sync_session()
+        try:
+            stmt = select(Execution.status).where(Execution.id == execution_id)
+            return session.execute(stmt).scalar_one_or_none()
+        finally:
+            close_sync_session()
+
+    def get_started_at(self, execution_id: str) -> datetime | None:
+        """Return the started_at timestamp for an execution."""
+        session = get_sync_session()
+        try:
+            stmt = select(Execution.started_at).where(Execution.id == execution_id)
+            return session.execute(stmt).scalar_one_or_none()
+        finally:
+            close_sync_session()
+
+    def start(self, execution_id: str, state_json: dict[str, object], current_node: str) -> None:
+        """Mark execution as running and persist initial state."""
+        session = get_sync_session()
+        try:
+            session.execute(
+                update(Execution)
+                .where(Execution.id == execution_id)
+                .values(
+                    status=ExecutionStatus.RUNNING,
+                    started_at=datetime.now(UTC),
+                    state_json=state_json,
+                    current_node=current_node,
+                )
+            )
+            session.commit()
+        finally:
+            close_sync_session()
+
+    def complete(
+        self,
+        execution_id: str,
+        *,
+        result: dict[str, object] | None = None,
+        elapsed_secs: float | None = None,
+    ) -> None:
+        """Mark execution as completed."""
+        session = get_sync_session()
+        try:
+            session.execute(
+                update(Execution)
+                .where(Execution.id == execution_id)
+                .values(
+                    status=ExecutionStatus.COMPLETED,
+                    ended_at=datetime.now(UTC),
+                    result=result,
+                    elapsed_secs=elapsed_secs,
+                    current_node="End",
+                    current_node_progress=100,
+                )
+            )
+            session.commit()
+        finally:
+            close_sync_session()
+
+    def fail(self, execution_id: str, error_message: str) -> None:
+        """Mark execution as failed."""
+        now = datetime.now(UTC)
+        started_at = self.get_started_at(execution_id)
+        elapsed_secs = round((now - started_at).total_seconds(), 2) if started_at else None
+
+        session = get_sync_session()
+        try:
+            session.execute(
+                update(Execution)
+                .where(Execution.id == execution_id)
+                .values(
+                    status=ExecutionStatus.FAILED,
+                    ended_at=now,
+                    error=error_message,
+                    elapsed_secs=elapsed_secs,
+                )
+            )
+            session.commit()
+        finally:
+            close_sync_session()
+
+    def list_stale_running(self, stale_seconds: int = 120) -> list[Execution]:
+        """Return running executions whose updated_at is older than stale_seconds."""
+        cutoff = datetime.now(UTC) - timedelta(seconds=stale_seconds)
+        session = get_sync_session()
+        try:
+            stmt = (
+                select(Execution)
+                .where(Execution.status == ExecutionStatus.RUNNING)
+                .where(Execution.updated_at < cutoff)
+            )
+            return list(session.execute(stmt).scalars().all())
+        finally:
+            close_sync_session()
+
+
+graph_execution_service = GraphExecutionService()

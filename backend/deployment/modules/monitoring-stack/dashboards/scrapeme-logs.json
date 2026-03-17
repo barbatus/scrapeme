@@ -1,0 +1,66 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 24, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showCommonLabels": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": false
+      },
+      "targets": [
+        {
+          "expr": "{namespace=~\"scrapeme.*\", pod=~\"scrapeme-.*\"}",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "title": "ScrapeMe Logs",
+      "type": "logs"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "sum(rate({namespace=~\"scrapeme.*\"} |= \"ERROR\" [5m])) by (pod)",
+          "legendFormat": "{{pod}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Error Rate by Pod",
+      "type": "timeseries"
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["logs", "scrapeme"],
+  "templating": {
+    "list": [
+      {
+        "name": "namespace",
+        "type": "custom",
+        "current": { "text": "scrapeme-staging", "value": "scrapeme-staging" },
+        "options": [
+          { "text": "scrapeme", "value": "scrapeme" },
+          { "text": "scrapeme-staging", "value": "scrapeme-staging" }
+        ]
+      }
+    ]
+  },
+  "time": { "from": "now-1h", "to": "now" },
+  "title": "ScrapeMe - Logs",
+  "uid": "scrapeme-logs"
+}

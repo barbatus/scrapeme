@@ -1,0 +1,124 @@
+variable "namespace" {
+  type = string
+}
+
+variable "rabbitmq_host" {
+  type = string
+}
+
+variable "rabbitmq_password" {
+  type      = string
+  sensitive = true
+  default   = "guest"
+}
+
+# RabbitMQ Exporter
+resource "kubernetes_deployment" "rabbitmq_exporter" {
+  metadata {
+    name      = "rabbitmq-exporter"
+    namespace = var.namespace
+    labels = {
+      app = "rabbitmq-exporter"
+    }
+  }
+
+  spec {
+    replicas = 1
+
+    selector {
+      match_labels = {
+        app = "rabbitmq-exporter"
+      }
+    }
+
+    template {
+      metadata {
+        labels = {
+          app = "rabbitmq-exporter"
+        }
+      }
+
+      spec {
+        container {
+          name  = "rabbitmq-exporter"
+          image = "kbudde/rabbitmq-exporter:v1.0.0-RC19"
+
+          port {
+            container_port = 9419
+          }
+
+          env {
+            name  = "RABBIT_URL"
+            value = "http://${var.rabbitmq_host}:15672"
+          }
+
+          env {
+            name  = "RABBIT_USER"
+            value = "guest"
+          }
+
+          env {
+            name  = "RABBIT_PASSWORD"
+            value = var.rabbitmq_password
+          }
+
+          resources {
+            requests = {
+              cpu    = "50m"
+              memory = "64Mi"
+            }
+            limits = {
+              cpu    = "200m"
+              memory = "128Mi"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+resource "kubernetes_service" "rabbitmq_exporter" {
+  metadata {
+    name      = "rabbitmq-exporter"
+    namespace = var.namespace
+  }
+
+  spec {
+    selector = {
+      app = "rabbitmq-exporter"
+    }
+
+    port {
+      port        = 9419
+      target_port = 9419
+    }
+
+    type = "ClusterIP"
+  }
+}
+
+resource "kubernetes_manifest" "rabbitmq_exporter_service_monitor" {
+  manifest = {
+    apiVersion = "monitoring.coreos.com/v1"
+    kind       = "ServiceMonitor"
+    metadata = {
+      name      = "rabbitmq-exporter"
+      namespace = var.namespace
+      labels = {
+        release = "monitoring"
+      }
+    }
+    spec = {
+      selector = {
+        matchLabels = {
+          app = "rabbitmq-exporter"
+        }
+      }
+      endpoints = [{
+        port     = "9419"
+        interval = "15s"
+      }]
+    }
+  }
+}

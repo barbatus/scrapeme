@@ -1,0 +1,91 @@
+"""Helpers to enqueue Celery tasks and retrieve typed results."""
+
+from __future__ import annotations
+
+import hashlib
+from typing import TypeVar, overload
+
+from celery.result import AsyncResult
+from pydantic import BaseModel
+
+from app.pipeline.agents.extractor import ExtractionBatch
+from app.pipeline.llm import ModelEnum
+
+T = TypeVar("T", bound=BaseModel)
+
+
+def _scrape_task_id(url: str) -> str:
+    return "scrape:" + hashlib.sha256(url.encode()).hexdigest()[:24]
+
+
+def enqueue_scrape(url: str, *, use_proxy: bool = False, priority: int = 50) -> str:
+    """Enqueue a scrape_page task with a deterministic task ID."""
+    from app.pipeline.scrape_tasks import scrape_page
+
+    task_id = _scrape_task_id(url)
+    scrape_page.apply_async(
+        kwargs={"url": url, "use_proxy": use_proxy},
+        task_id=task_id,
+        priority=priority,
+    )
+    return task_id
+
+
+def enqueue_batch_extraction(
+    batch: ExtractionBatch,
+    prompt: str,
+    schema: dict[str, object] | None = None,
+    models: list[ModelEnum] | None = None,
+    *,
+    priority: int = 50,
+) -> str:
+    """Enqueue a batch extraction task for multiple URLs."""
+    from app.pipeline.tasks import run_batch_extraction
+
+    batch_pages = [{"url": p.url, "markdown": p.markdown, "token_count": p.token_count} for p in batch.pages]
+    result = run_batch_extraction.apply_async(
+        kwargs={
+            "batch_pages": batch_pages,
+            "prompt": prompt,
+            "schema": schema,
+            "models": models,
+        },
+        priority=priority,
+    )
+    return result.id
+
+
+@overload
+def get_task_result(task_id: str) -> dict[str, str | int | float | bool | None]: ...
+
+
+@overload
+def get_task_result(task_id: str, model: type[T]) -> T: ...
+
+
+def get_task_result(
+    task_id: str,
+    model: type[T] | None = None,
+) -> T | dict[str, str | int | float | bool | None]:
+    """Retrieve a completed Celery task result, optionally validating into a Pydantic model."""
+    from app.pipeline.worker import agents_app, scraper_app
+
+    for app in (scraper_app, agents_app):
+        ar: AsyncResult[dict[str, str | int | float | bool | None]] = AsyncResult(task_id, app=app)
+        if ar.ready():
+            raw = ar.get(propagate=True, disable_sync_subtasks=False)
+            if model is not None:
+                return model.model_validate(raw)
+            return raw
+    raise RuntimeError(f"Task {task_id} not found or not ready")
+
+
+def is_task_ready(task_id: str) -> bool:
+    """Check if a Celery task has completed (success or failure)."""
+    from app.pipeline.worker import agents_app, scraper_app
+
+    for app in (scraper_app, agents_app):
+        ar: AsyncResult[dict[str, str | int | float | bool | None]] = AsyncResult(task_id, app=app)
+        if ar.ready():
+            return True
+    return False

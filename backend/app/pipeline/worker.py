@@ -1,0 +1,149 @@
+"""Celery worker configuration with RabbitMQ priority queues."""
+
+from __future__ import annotations
+
+import logging
+
+import structlog
+from celery import Celery, signals
+from kombu import Exchange, Queue
+
+from app.settings import settings
+
+logger = logging.getLogger(__name__)
+
+# Shared Celery config for RabbitMQ broker with priority support
+_COMMON_CONFIG: dict[str, object] = {
+    "broker_url": settings.rabbitmq_url,
+    "result_backend": "rpc://",
+    "accept_content": ["json"],
+    "task_serializer": "json",
+    "result_serializer": "json",
+    "result_expires": 7 * 24 * 3600,  # 7 days
+    "task_acks_late": True,
+    "task_reject_on_worker_lost": True,
+    "worker_send_task_events": True,
+    "task_send_sent_event": True,
+    "broker_transport_options": {
+        "priority_steps": list(range(10)),
+        "sep": ".",
+        "queue_order_strategy": "priority",
+    },
+}
+
+# Priority queues with x-max-priority
+_scrape_exchange = Exchange("scrape", type="direct")
+_agent_exchange = Exchange("agent", type="direct")
+_admin_exchange = Exchange("admin", type="direct")
+
+SCRAPE_QUEUE = Queue(
+    "scrape",
+    exchange=_scrape_exchange,
+    routing_key="scrape",
+    queue_arguments={"x-max-priority": 100},
+)
+AGENT_QUEUE = Queue(
+    "agent",
+    exchange=_agent_exchange,
+    routing_key="agent",
+    queue_arguments={"x-max-priority": 100},
+)
+ADMIN_QUEUE = Queue(
+    "admin",
+    exchange=_admin_exchange,
+    routing_key="admin",
+    queue_arguments={"x-max-priority": 100},
+)
+
+
+scraper_app = Celery("scraper")
+scraper_app.config_from_object(_COMMON_CONFIG)
+scraper_app.conf.update(
+    task_queues=[SCRAPE_QUEUE],
+    task_default_queue="scrape",
+    task_default_exchange="scrape",
+    task_default_routing_key="scrape",
+    worker_pool="prefork",
+    worker_concurrency=2,
+    worker_max_tasks_per_child=100,
+    worker_prefetch_multiplier=2,
+    task_routes={
+        "app.pipeline.scrape_tasks.scrape_page": {"queue": "scrape"},
+    },
+    broker_connection_retry_on_startup=True,
+)
+
+
+agents_app = Celery("agents")
+agents_app.config_from_object(_COMMON_CONFIG)
+agents_app.conf.update(
+    task_queues=[AGENT_QUEUE, ADMIN_QUEUE],
+    task_default_queue="agent",
+    task_default_exchange="agent",
+    task_default_routing_key="agent",
+    worker_pool="threads",
+    worker_concurrency=50,
+    worker_prefetch_multiplier=1,
+    task_routes={
+        "app.pipeline.tasks.run_batch_extraction": {"queue": "agent"},
+        "app.pipeline.tasks.start_graph": {"queue": "admin"},
+        "app.pipeline.tasks.tick_graph": {"queue": "admin"},
+        "app.pipeline.tasks.recover_stale_ticks": {"queue": "admin"},
+    },
+    beat_schedule={
+        "recover-stale-ticks": {
+            "task": "app.pipeline.tasks.recover_stale_ticks",
+            "schedule": 30.0,
+            "options": {"queue": "admin", "priority": 0},
+        },
+    },
+    broker_connection_retry_on_startup=True,
+    visibility_timeout=settings.agent_task_timeout_sec + 50,
+)
+
+
+@signals.task_prerun.connect
+def task_prerun_handler(
+    sender: object, task_id: str, task: object, args: tuple[object, ...], kwargs: dict[str, object], **kw: object
+) -> None:
+    structlog.contextvars.clear_contextvars()
+    structlog.contextvars.bind_contextvars(task_id=task_id, task_name=getattr(task, "name", ""))
+
+
+@signals.task_postrun.connect
+def task_postrun_handler(
+    sender: object,
+    task_id: str,
+    task: object,
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+    retval: object,
+    state: str,
+    **kw: object,
+) -> None:
+    from app.db import close_sync_session
+
+    close_sync_session()
+    structlog.contextvars.clear_contextvars()
+
+
+@signals.task_retry.connect
+def task_retry_handler(sender: object, request: object, reason: object, einfo: object, **kw: object) -> None:
+    logger.warning(f"Task {getattr(sender, 'name', '')}[{getattr(request, 'id', '')}] retrying: {reason}")
+
+
+@signals.worker_ready.connect
+def worker_ready_handler(sender: object, **kw: object) -> None:
+    _start_metrics_server()
+
+
+def _start_metrics_server() -> None:
+    import threading
+
+    from prometheus_client import start_http_server
+
+    try:
+        threading.Thread(target=start_http_server, args=(9090,), daemon=True).start()
+        logger.info("Prometheus metrics server started on port 9090")
+    except Exception as e:
+        logger.warning(f"Failed to start metrics server: {e}")
