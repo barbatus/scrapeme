@@ -90,8 +90,7 @@ def _bypass_rabbitmq():
 
     with (
         patch("app.api.router.wait_for_result", side_effect=_wait_for_result),
-        patch("app.pipeline.orchestrator._publish_result"),
-        patch("app.api.router.get_result_from_broker", return_value=None),
+        patch("app.pipeline.orchestrator.publish_result"),
     ):
         yield
 

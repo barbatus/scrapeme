@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 import uuid
@@ -11,7 +10,6 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import cast
 
-import kombu
 from pydantic import BaseModel
 from pydantic_graph import End, Graph
 from pydantic_graph.nodes import BaseNode
@@ -25,8 +23,8 @@ from app.pipeline.graphs.scrape_graph import (
 )
 from app.pipeline.llm import DEFAULT_MODEL, ModelEnum
 from app.pipeline.tasks import tick_graph
+from app.services.execution_service import publish_result
 from app.services.graph_execution_service import graph_execution_service
-from app.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +167,7 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
                 elapsed_secs=round(elapsed, 2),
             )
 
-            _publish_result(execution_id, result)
+            publish_result(execution_id, result)
             logger.info(f"Execution {execution_id} completed in {elapsed:.1f}s")
             return {"execution_id": execution_id, "done": True}
 
@@ -212,34 +210,6 @@ async def _run_one_step(
             extra={"time_secs": round(elapsed, 2), "next_node": str(next_node)},
         )
         return next_node
-
-
-def _publish_result(execution_id: str, result: dict[str, object]) -> None:
-    """Publish execution result to RabbitMQ for synchronous API consumers."""
-    try:
-        conn = kombu.Connection(settings.rabbitmq_url)
-        with conn.channel() as channel:
-            exchange = kombu.Exchange("scrape_results", type="direct", durable=True)
-            exchange.declare(channel=channel)
-            queue = kombu.Queue(
-                f"result:{execution_id}",
-                exchange=exchange,
-                routing_key=execution_id,
-                durable=True,
-                message_ttl=86400,
-            )
-            queue.declare(channel=channel)
-
-            producer = kombu.Producer(channel, exchange=exchange)
-            producer.publish(
-                json.dumps(result),
-                routing_key=execution_id,
-                content_type="application/json",
-                delivery_mode=2,
-            )
-        logger.info(f"Published result for execution {execution_id}")
-    except Exception as e:
-        logger.error(f"Failed to publish result for {execution_id}: {e}")
 
 
 def recover_stale_executions() -> dict[str, int]:
