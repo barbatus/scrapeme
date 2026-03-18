@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     rabbitmq_password: str = "guest"
     rabbitmq_vhost: str = "/"
 
+    # Redis
+    redis_host: str = "localhost"
+    redis_port: int = 6379
+    redis_database: int = 0
+    redis_password: str = ""
+
     # LLM Providers
     openrouter_api_key: str
     llm_response_timeout_sec: int = 300
@@ -56,6 +62,11 @@ class Settings(BaseSettings):
             f"amqp://{self.rabbitmq_username}:{self.rabbitmq_password}"
             f"@{self.rabbitmq_host}:{self.rabbitmq_port}/{self.rabbitmq_vhost}"
         )
+
+    @property
+    def redis_url(self) -> str:
+        auth = f":{self.redis_password}@" if self.redis_password else ""
+        return f"redis://{auth}{self.redis_host}:{self.redis_port}/{self.redis_database}"
 
     @property
     def is_production(self) -> bool:

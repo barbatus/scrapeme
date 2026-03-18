@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import DateTime, Enum, Index, Integer, Numeric, String, Text
+from sqlalchemy import DateTime, Index, Integer, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -54,10 +54,8 @@ class ExecutionStatus(str, enum.Enum):
 class Execution(ORMBase, UUIDMixin, TimestampMixin):
     __tablename__ = "executions"
 
-    graph_type: Mapped[GraphType] = mapped_column(Enum(GraphType), nullable=False)
-    status: Mapped[ExecutionStatus] = mapped_column(
-        Enum(ExecutionStatus), nullable=False, default=ExecutionStatus.PENDING
-    )
+    graph_type: Mapped[GraphType] = mapped_column(String(50), nullable=False)
+    status: Mapped[ExecutionStatus] = mapped_column(String(50), nullable=False, default=ExecutionStatus.PENDING)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
+import app.pipeline.worker  # noqa: F401 — must init Celery apps before
 from app.db.models import GraphType
 from app.pipeline.orchestrator import create_execution
 from app.pipeline.tasks import start_graph
@@ -64,7 +65,7 @@ async def get_scrape_status(execution_id: str) -> ExecutionStatusResponse:
 
     return ExecutionStatusResponse(
         execution_id=str(execution.id),
-        status=execution.status.value,
+        status=execution.status,
         current_node=execution.current_node,
         current_node_progress=execution.current_node_progress or 0,
         result=execution.result,

@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 # Shared Celery config for RabbitMQ broker with priority support
 _COMMON_CONFIG: dict[str, object] = {
     "broker_url": settings.rabbitmq_url,
-    "result_backend": "rpc://",
+    "result_backend": settings.redis_url,
     "accept_content": ["json"],
     "task_serializer": "json",
     "result_serializer": "json",
@@ -56,7 +56,7 @@ ADMIN_QUEUE = Queue(
 )
 
 
-scraper_app = Celery("scraper")
+scraper_app = Celery("scraper", include=["app.pipeline.scrape_tasks"])
 scraper_app.config_from_object(_COMMON_CONFIG)
 scraper_app.conf.update(
     task_queues=[SCRAPE_QUEUE],
@@ -74,10 +74,10 @@ scraper_app.conf.update(
 )
 
 
-agents_app = Celery("agents")
+agents_app = Celery("agents", include=["app.pipeline.tasks"])
 agents_app.config_from_object(_COMMON_CONFIG)
 agents_app.conf.update(
-    task_queues=[AGENT_QUEUE, ADMIN_QUEUE],
+    task_queues=[AGENT_QUEUE, ADMIN_QUEUE, SCRAPE_QUEUE],
     task_default_queue="agent",
     task_default_exchange="agent",
     task_default_routing_key="agent",
@@ -89,6 +89,7 @@ agents_app.conf.update(
         "app.pipeline.tasks.start_graph": {"queue": "admin"},
         "app.pipeline.tasks.tick_graph": {"queue": "admin"},
         "app.pipeline.tasks.recover_stale_ticks": {"queue": "admin"},
+        "app.pipeline.scrape_tasks.scrape_page": {"queue": "scrape"},
     },
     beat_schedule={
         "recover-stale-ticks": {

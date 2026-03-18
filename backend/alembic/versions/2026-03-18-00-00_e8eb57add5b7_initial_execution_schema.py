@@ -18,27 +18,14 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE TYPE graphtype AS ENUM ('scrape', 'scrape_bulk')")
-    op.execute("CREATE TYPE executionstatus AS ENUM ('pending', 'running', 'completed', 'failed', 'timeout')")
-
     op.create_table(
         "executions",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column(
             "graph_type",
-            sa.Enum("scrape", "scrape_bulk", name="graphtype", create_type=False),
+            sa.Enum("scrape", name="graphtype", native_enum=False, length=50),
             nullable=False,
         ),
         sa.Column(
@@ -50,42 +37,36 @@ def upgrade() -> None:
                 "failed",
                 "timeout",
                 name="executionstatus",
-                create_type=False,
+                native_enum=False,
+                length=50,
             ),
+            server_default="pending",
             nullable=False,
         ),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("state_json", postgresql.JSONB, nullable=True),
-        sa.Column("current_node", sa.String(255), nullable=True),
-        sa.Column("current_node_progress", sa.Integer, default=0),
-        sa.Column("urls", postgresql.JSONB, nullable=False),
-        sa.Column("prompt", sa.Text, nullable=True),
-        sa.Column("schema_json", postgresql.JSONB, nullable=True),
-        sa.Column("request", postgresql.JSONB, nullable=False),
-        sa.Column("details", postgresql.JSONB, nullable=True),
-        sa.Column("result", postgresql.JSONB, nullable=True),
-        sa.Column("error", sa.Text, nullable=True),
-        sa.Column("elapsed_secs", sa.Numeric, nullable=True),
+        sa.Column("state_json", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("current_node", sa.String(length=255), nullable=True),
+        sa.Column("current_node_progress", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("urls", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("prompt", sa.Text(), nullable=True),
+        sa.Column("schema_json", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("request", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("details", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("result", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("elapsed_secs", sa.Numeric(), nullable=True),
+        sa.PrimaryKeyConstraint("id"),
     )
-
-    op.create_index("ix_executions_status", "executions", ["status"])
-    op.create_index("ix_executions_graph_type_status", "executions", ["graph_type", "status"])
-    op.create_index(
-        "ix_executions_state_json_gin",
-        "executions",
-        ["state_json"],
-        postgresql_using="gin",
-    )
-    op.create_index(
-        "ix_executions_result_gin",
-        "executions",
-        ["result"],
-        postgresql_using="gin",
-    )
+    op.create_index("ix_executions_status", "executions", ["status"], unique=False)
+    op.create_index("ix_executions_graph_type_status", "executions", ["graph_type", "status"], unique=False)
+    op.create_index("ix_executions_state_json_gin", "executions", ["state_json"], unique=False, postgresql_using="gin")
+    op.create_index("ix_executions_result_gin", "executions", ["result"], unique=False, postgresql_using="gin")
 
 
 def downgrade() -> None:
+    op.drop_index("ix_executions_result_gin", table_name="executions")
+    op.drop_index("ix_executions_state_json_gin", table_name="executions")
+    op.drop_index("ix_executions_graph_type_status", table_name="executions")
+    op.drop_index("ix_executions_status", table_name="executions")
     op.drop_table("executions")
-    op.execute("DROP TYPE executionstatus")
-    op.execute("DROP TYPE graphtype")

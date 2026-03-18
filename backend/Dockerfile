@@ -12,6 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     xvfb \
     libglib2.0-0 \
+    libgtk-3-0 \
     libnss3 \
     libnspr4 \
     libatk1.0-0 \
@@ -41,15 +42,19 @@ RUN pip install --no-cache-dir "poetry==$POETRY_VERSION"
 WORKDIR /app
 
 COPY pyproject.toml poetry.lock* ./
-RUN poetry install --no-root --no-dev 2>/dev/null || poetry install --no-root
+RUN poetry config virtualenvs.create false \
+    && poetry install --no-interaction --no-ansi --no-root --only main
 
-# Pre-download Camoufox browser (fail build if this doesn't work)
-RUN python -c "import camoufox; camoufox.sync_api()"
+# Download Camoufox browser binary
+RUN python -m camoufox fetch
 
-# Remove hrequests CGO binaries that may corrupt in cross-platform builds
+# Remove hrequests CGO binary that may have been corrupted by QEMU emulation
+# during cross-platform build
 RUN find /usr/local/lib -name "*.so" -path "*/hrequests/*cgo*" -delete 2>/dev/null || true
 
 COPY . .
+
+RUN poetry install --no-interaction --no-ansi --only-root
 
 EXPOSE 8000
 

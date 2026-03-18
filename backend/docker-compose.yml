@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -31,6 +31,14 @@ services:
       timeout: 10s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   api:
     build: .
     command: uvicorn app.server:app --host 0.0.0.0 --port 8000 --reload
@@ -40,10 +48,13 @@ services:
     environment:
       APP_DB_HOST: postgres
       RABBITMQ_HOST: rabbitmq
+      REDIS_HOST: redis
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     volumes:
       - .:/app
@@ -59,10 +70,13 @@ services:
     environment:
       APP_DB_HOST: postgres
       RABBITMQ_HOST: rabbitmq
+      REDIS_HOST: redis
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   worker-agent:
@@ -76,10 +90,13 @@ services:
     environment:
       APP_DB_HOST: postgres
       RABBITMQ_HOST: rabbitmq
+      REDIS_HOST: redis
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
 volumes:
