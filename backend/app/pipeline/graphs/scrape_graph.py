@@ -19,12 +19,12 @@ from pydantic_graph import BaseNode, End, Graph, GraphRunContext
 from sqlalchemy import func, select
 
 from app.db import close_sync_session, get_sync_session
-from app.db.models import Execution, ExecutionStatus
+from app.db.models import Execution, ExecutionStatus, ScrapeResponseItem, ScrapeResult
 from app.pipeline.agents.extractor import compute_extraction_batches
 from app.pipeline.llm import ModelEnum
 from app.pipeline.scrape_tasks import ScrapePageResult
 from app.pipeline.tasks import BatchExtractionResult
-from app.pipeline.tools import enqueue_batch_extraction, enqueue_scrape, get_task_result, is_task_ready
+from app.pipeline.tools import enqueue_batch_extraction, enqueue_scrape, get_task_result, is_task_ready, scrape_task_id
 from app.pipeline.usage import UsageStats
 
 logger = logging.getLogger(__name__)
@@ -73,14 +73,32 @@ class ScrapeState(BaseModel):
     urls: list[str]
     prompt: str | None = None
     schema_json_: dict[str, Any] | None = Field(None, alias="schema_json")
-    models: list[ModelEnum] | None = None
+    models: list[ModelEnum]
     use_proxy: bool = False
 
     scrapes: PhaseProgress = Field(default_factory=PhaseProgress)
     extracts: PhaseProgress = Field(default_factory=PhaseProgress)
 
-    scraped_content: dict[str, str] = Field(default_factory=dict)
-    extraction_results: dict[str, Any] = Field(default_factory=dict)
+    # task_id → url (reverse lookup)
+    task_url_map: dict[str, str] = Field(default_factory=dict)
+    # task_id → result
+    scrape_results_by_task: dict[str, str] = Field(default_factory=dict)
+    extraction_results_by_task: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def scraped_content(self) -> dict[str, str]:
+        """url → markdown, derived from task-keyed results."""
+        return {
+            self.task_url_map[tid]: md for tid, md in self.scrape_results_by_task.items() if tid in self.task_url_map
+        }
+
+    @property
+    def extraction_results(self) -> dict[str, Any]:
+        """url → extracted, derived from task-keyed results."""
+        merged: dict[str, Any] = {}
+        for batch in self.extraction_results_by_task.values():
+            merged.update(batch)
+        return merged
 
     usage: UsageStats = Field(default_factory=UsageStats)
 
@@ -91,12 +109,7 @@ class ScrapeState(BaseModel):
         self.progress = int((phase_index + self.current_node_progress / 100) / TOTAL_PHASES * 100)
 
 
-class ScrapeOutput(BaseModel):
-    results: dict[str, Any]
-    errors: dict[str, str]
-    usage: dict[str, Any]
-    pages_scraped: int
-    extractions_completed: int
+ScrapeOutput = ScrapeResult
 
 
 def _get_task_priority(execution_id: str) -> int:
@@ -123,9 +136,10 @@ def drain_tasks(
     result_type: type[_RT],
     log_prefix: str,
     timeout_sec: int,
-) -> list[_RT]:
+) -> list[tuple[str, _RT]]:
+    """Drain completed tasks, returning (task_id, result) tuples."""
     timed_out = step.started_at > 0 and (time.time() - step.started_at) > timeout_sec
-    results: list[_RT] = []
+    results: list[tuple[str, _RT]] = []
 
     for task_id in step.batch_task_ids:
         if task_id in step.done:
@@ -134,7 +148,7 @@ def drain_tasks(
             try:
                 result = get_task_result(task_id, result_type)
                 step.done.add(BatchStatus(status="success", task_id=task_id))
-                results.append(result)
+                results.append((task_id, result))
             except Exception as e:
                 logger.error(f"{log_prefix}.task_failed", extra={"task_id": task_id, "error": str(e)})
                 step.done.add(BatchStatus(status="failed", task_id=task_id, error_message=str(e)))
@@ -160,6 +174,7 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
         for url in state.urls:
             task_id = enqueue_scrape(url, use_proxy=state.use_proxy, priority=priority)
             state.scrapes.batch_task_ids.add(task_id)
+            state.task_url_map[task_id] = url
 
         state.scrapes.started_at = time.time()
         state.current_node_progress = 100
@@ -167,15 +182,7 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
         logger.info("graph.dispatch_scrape.dispatched", extra={"count": len(state.scrapes.batch_task_ids)})
 
         if not state.urls:
-            return End(
-                ScrapeOutput(
-                    results={},
-                    errors={},
-                    usage=state.usage.model_dump(),
-                    pages_scraped=0,
-                    extractions_completed=0,
-                )
-            )
+            return End(ScrapeOutput(responses=[]))
 
         return DrainScrapeAndDispatchExtract()
 
@@ -202,8 +209,8 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             timeout_sec=DRAIN_TIMEOUT_SEC,
         )
 
-        for result in scrape_results:
-            state.scraped_content[result.url] = result.markdown
+        for task_id, result in scrape_results:
+            state.scrape_results_by_task[task_id] = result.markdown
 
         scrapes_done = len(state.scrapes.done) == len(state.scrapes.batch_task_ids)
 
@@ -252,9 +259,8 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             timeout_sec=DRAIN_TIMEOUT_SEC,
         )
 
-        for batch in batch_results:
-            for item in batch.results:
-                state.extraction_results[item.url] = item.result
+        for task_id, batch in batch_results:
+            state.extraction_results_by_task[task_id] = {item.url: item.result for item in batch.results}
             state.usage.add(batch.usage)
 
         state.current_node_progress = state.extracts.progress_pct
@@ -270,28 +276,26 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
         return WaitExtract()
 
 
-def _collect_errors(phase: PhaseProgress) -> dict[str, str]:
-    return {bs.task_id: bs.error_message for bs in phase.done if bs.status == "failed" and bs.error_message}
-
-
 def _build_output(state: ScrapeState) -> ScrapeOutput:
     """Build final output from accumulated state."""
-    scrape_errors = _collect_errors(state.scrapes)
-    extract_errors = _collect_errors(state.extracts)
+    error_by_task = {
+        bs.task_id: bs.error_message
+        for bs in (*state.scrapes.done, *state.extracts.done)
+        if bs.status == "failed" and bs.error_message
+    }
 
-    results: dict[str, Any] = {}
-    for url in state.urls:
-        results[url] = {
-            "content": state.scraped_content.get(url),
-            "extracted": state.extraction_results.get(url),
-        }
+    responses = [
+        ScrapeResponseItem(
+            url=url,
+            markdown=state.scraped_content.get(url),
+            extracted=state.extraction_results.get(url),
+            error=error_by_task.get(scrape_task_id(url)),
+        )
+        for url in state.urls
+    ]
 
     return ScrapeOutput(
-        results=results,
-        errors={**scrape_errors, **extract_errors},
-        usage=state.usage.model_dump(),
-        pages_scraped=len(state.scraped_content),
-        extractions_completed=len(state.extraction_results),
+        responses=responses,
     )
 
 

@@ -31,8 +31,8 @@ def run_batch_extraction(
     self: object,
     batch_pages: list[dict[str, Any]],
     prompt: str,
+    models: list[ModelEnum],
     schema: dict[str, Any] | None = None,
-    models: list[ModelEnum] | None = None,
 ) -> dict[str, Any]:
     from app.pipeline.agents.extractor import ExtractionBatch, PageContent, extract_batch
 
@@ -40,7 +40,7 @@ def run_batch_extraction(
     batch = ExtractionBatch(pages=pages, token_count=sum(p.token_count for p in pages), is_full=False)
 
     logger.info(f"Running batch extraction for {len(pages)} URLs")
-    extractions, usage = asyncio.run(extract_batch(batch, prompt, schema, models))
+    extractions, usage = asyncio.run(extract_batch(batch, prompt, models, schema))
     return {
         "urls": batch.urls,
         "results": [e.model_dump() for e in extractions],
@@ -50,10 +50,10 @@ def run_batch_extraction(
 
 @shared_task(name="app.pipeline.tasks.start_graph", bind=True)
 def start_graph(self: object, execution_id: str) -> None:
-    from app.pipeline.orchestrator import start_graph as _start_graph
+    from app.pipeline.orchestrator import start_graph
 
     logger.info(f"Starting graph for execution {execution_id}")
-    _start_graph(execution_id)
+    start_graph(execution_id)
 
 
 @shared_task(name="app.pipeline.tasks.tick_graph", bind=True)

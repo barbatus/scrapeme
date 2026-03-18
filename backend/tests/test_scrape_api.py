@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from httpx import AsyncClient
 
@@ -14,21 +16,21 @@ async def test_scrape_e2e(client: AsyncClient):
 
     resp = await client.post(
         "/api/v2/scrape",
-        json={"url": TARGET_URL},
+        json={"urls": [TARGET_URL]},
     )
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
 
-    assert body["success"] is True
     assert body["data"] is not None
 
-    results = body["data"]["results"]
-    assert TARGET_URL in results
+    responses = body["data"]["responses"]
+    assert len(responses) == 1
 
-    page = results[TARGET_URL]
-    assert page["content"] is not None
-    assert len(page["content"]) > 100, "Expected substantial markdown content"
+    page = responses[0]
+    assert page["url"] == TARGET_URL
+    assert page["markdown"] is not None
+    assert len(page["markdown"]) > 100, "Expected substantial markdown content"
 
     assert body["data"]["pages_scraped"] == 1
 
@@ -40,7 +42,7 @@ async def test_scrape_e2e_with_extraction(client: AsyncClient):
     resp = await client.post(
         "/api/v2/scrape",
         json={
-            "url": TARGET_URL,
+            "urls": [TARGET_URL],
             "models": ["deepseek/deepseek-chat-v3-0324"],
             "prompt": "Extract all book titles from the page",
             "schema": {
@@ -60,16 +62,50 @@ async def test_scrape_e2e_with_extraction(client: AsyncClient):
     assert resp.status_code == 200, resp.text
     body = resp.json()
 
-    assert body["success"] is True
-
-    page = body["data"]["results"][TARGET_URL]
-    assert page["content"] is not None
+    page = body["data"]["responses"][0]
+    assert page["markdown"] is not None
 
     extracted = page["extracted"]
     assert extracted is not None, "Expected extraction results"
 
     books = extracted["books"]
     assert isinstance(books, list)
-    assert len(books) == 20, f"Expected at least 5 books, got {len(books)}"
+    assert len(books) == 20, f"Expected 20 books, got {len(books)}"
 
     assert body["data"]["extractions_completed"] == 1
+
+
+@pytest.mark.timeout(120)
+async def test_scrape_async_poll(client: AsyncClient):
+    """POST /api/v2/scrape with async=true, then poll GET /api/v2/scrape/{id} until completed."""
+
+    resp = await client.post(
+        "/api/v2/scrape",
+        json={"urls": [TARGET_URL], "async": True},
+    )
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+
+    execution_id = body["execution_id"]
+    assert execution_id is not None
+    assert body["data"] is None, "Async response should not include data"
+
+    # Poll until completed
+    for _ in range(60):
+        status_resp = await client.get(f"/api/v2/scrape/{execution_id}")
+        assert status_resp.status_code == 200, status_resp.text
+        status_body = status_resp.json()
+
+        if status_body["status"] == "completed":
+            assert status_body["result"] is not None
+            responses = status_body["result"]["responses"]
+            assert len(responses) == 1
+            assert responses[0]["url"] == TARGET_URL
+            assert responses[0]["markdown"] is not None
+            return
+
+        assert status_body["status"] in ("pending", "running"), f"Unexpected status: {status_body['status']}"
+        await asyncio.sleep(1)
+
+    pytest.fail("Execution did not complete within timeout")

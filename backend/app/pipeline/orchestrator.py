@@ -9,7 +9,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from time import monotonic
-from typing import Any, cast
+from typing import cast
 
 import kombu
 from pydantic import BaseModel
@@ -23,7 +23,7 @@ from app.pipeline.graphs.scrape_graph import (
     ScrapeState,
     scrape_graph,
 )
-from app.pipeline.llm import ModelEnum
+from app.pipeline.llm import DEFAULT_MODEL, ModelEnum
 from app.pipeline.tasks import tick_graph
 from app.services.graph_execution_service import graph_execution_service
 from app.settings import settings
@@ -47,11 +47,6 @@ GRAPH_REGISTRY: dict[GraphType, GraphConfig] = {
         graph=scrape_graph,
         start_node_type=DispatchScrape,
     ),
-    GraphType.SCRAPE_BULK: GraphConfig(
-        state_type=ScrapeState,
-        graph=scrape_graph,
-        start_node_type=DispatchScrape,
-    ),
 }
 
 
@@ -70,7 +65,7 @@ def _resolve_node(config: GraphConfig, node_name: str | None) -> BaseNode[Scrape
 
 
 def create_execution(
-    graph_type: str,
+    graph_type: GraphType,
     urls: list[str],
     prompt: str | None = None,
     schema_json: dict[str, object] | None = None,
@@ -78,17 +73,17 @@ def create_execution(
     use_proxy: bool = False,
 ) -> str:
     """Create a new execution record and return its ID."""
-    execution_id = str(uuid.uuid4())
+    execution_id = uuid.uuid4()
     graph_execution_service.create(
         execution_id,
         graph_type,
         urls=urls,
         prompt=prompt,
         schema_json=schema_json,
-        models=[m.value for m in models] if models else None,
+        models=models,
         use_proxy=use_proxy,
     )
-    return execution_id
+    return str(execution_id)
 
 
 def start_graph(execution_id: str) -> None:
@@ -99,14 +94,11 @@ def start_graph(execution_id: str) -> None:
 
     execution = graph_execution_service.get(execution_id)
 
-    config = GRAPH_REGISTRY.get(GraphType(execution.graph_type.value))
+    config = GRAPH_REGISTRY.get(execution.graph_type)
     if not config:
         raise ValueError(f"Unknown graph type: {execution.graph_type}")
 
-    details: dict[str, Any] = execution.details or {}  # type: ignore[assignment]
-    use_proxy: bool = details.get("use_proxy", False)
-    model_list: list[str] | None = execution.models  # type: ignore[assignment]
-    models: list[ModelEnum] | None = [ModelEnum(m) for m in model_list] if model_list else None
+    models: list[ModelEnum] = execution.request.models if execution.request.models else [DEFAULT_MODEL]
 
     state = ScrapeState(
         execution_id=execution_id,
@@ -114,7 +106,7 @@ def start_graph(execution_id: str) -> None:
         prompt=execution.prompt,
         schema_json=execution.schema_json,
         models=models,
-        use_proxy=use_proxy,
+        use_proxy=execution.request.use_proxy,
     )
 
     start_node_name = config.start_node_type.__name__
@@ -123,8 +115,6 @@ def start_graph(execution_id: str) -> None:
         state_json=state.model_dump(mode="json"),
         current_node=start_node_name,
     )
-
-    from app.pipeline.tasks import tick_graph
 
     tick_graph.apply_async(
         kwargs={"execution_id": execution_id},

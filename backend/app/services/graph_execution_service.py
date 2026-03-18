@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from uuid import UUID
 
 from sqlalchemy import select, update
 
 from app.db import close_sync_session, get_sync_session
-from app.db.models import Execution, ExecutionStatus
+from app.db.models import Execution, ExecutionRequest, ExecutionStatus, GraphType
+from app.pipeline.llm import ModelEnum
 
 logger = logging.getLogger(__name__)
 
@@ -17,29 +18,30 @@ logger = logging.getLogger(__name__)
 class GraphExecutionService:
     def create(
         self,
-        execution_id: str,
-        graph_type: str,
+        execution_id: UUID,
+        graph_type: GraphType,
         *,
         urls: list[str],
         prompt: str | None = None,
         schema_json: dict[str, object] | None = None,
-        models: list[str] | None = None,
+        models: list[ModelEnum] | None = None,
         use_proxy: bool = False,
-    ) -> str:
+    ) -> UUID:
         """Create a new execution record and return its ID."""
-        from app.db.models import GraphType
-
         session = get_sync_session()
         try:
+            request = ExecutionRequest(
+                models=models,
+                use_proxy=use_proxy,
+            )
             execution = Execution(
                 id=execution_id,
-                graph_type=GraphType(graph_type),
+                graph_type=graph_type,
                 status=ExecutionStatus.PENDING,
                 urls=urls,
                 prompt=prompt,
                 schema_json=schema_json,
-                models=models,
-                details={"use_proxy": use_proxy},
+                request=request,
             )
             session.add(execution)
             session.commit()
@@ -55,18 +57,21 @@ class GraphExecutionService:
         execution_id: str,
         state_json: dict[str, object],
         *,
-        current_node: str | None = None,
-        current_node_progress: int | None = None,
+        current_node: str,
+        current_node_progress: int,
     ) -> None:
         """Persist graph state between ticks."""
         session = get_sync_session()
         try:
-            values: dict[str, Any] = {"state_json": state_json}
-            if current_node is not None:
-                values["current_node"] = current_node
-            if current_node_progress is not None:
-                values["current_node_progress"] = current_node_progress
-            session.execute(update(Execution).where(Execution.id == execution_id).values(**values))
+            session.execute(
+                update(Execution)
+                .where(Execution.id == execution_id)
+                .values(
+                    state_json=state_json,
+                    current_node=current_node,
+                    current_node_progress=current_node_progress,
+                )
+            )
             session.commit()
         finally:
             close_sync_session()

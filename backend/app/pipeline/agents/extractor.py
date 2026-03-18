@@ -15,7 +15,6 @@ from pydantic_ai import Agent
 from app.metrics import observe_llm_request
 from app.pipeline.agents.prompts.renderer import render_prompt
 from app.pipeline.llm import (
-    DEFAULT_MODEL,
     ModelEnum,
     build_model,
     count_tokens,
@@ -63,11 +62,11 @@ class ExtractionBatch:
 
 def compute_extraction_batches(
     scraped_content: dict[str, str],
-    models: list[ModelEnum] | None = None,
+    models: list[ModelEnum],
     truncate: bool = False,
 ) -> list[ExtractionBatch]:
     """Split scraped content into token-bounded batches for LLM extraction."""
-    model_key = models[0] if models else DEFAULT_MODEL
+    model_key = models[0]
     max_tokens_per_batch = int(get_max_output_tokens(model_key) // 1.5)
 
     batches: list[ExtractionBatch] = []
@@ -101,16 +100,15 @@ def compute_extraction_batches(
 async def extract_batch(
     batch: ExtractionBatch,
     prompt: str,
+    models: list[ModelEnum],
     schema: dict[str, Any] | None = None,
-    models: list[ModelEnum] | None = None,
 ) -> tuple[list[PageExtraction], TaskUsage]:
     """Extract structured data from a batch of pages using an LLM agent.
 
     The LLM receives combined content of multiple pages and returns a typed list of per-page extractions.
     """
     model = build_model(models)
-    first_model = models[0] if models else DEFAULT_MODEL
-    model_name = first_model.value if isinstance(first_model, ModelEnum) else first_model
+    first_model = models[0]
 
     schema_str = json.dumps(schema, indent=2) if schema else ""
     system_prompt = render_prompt("extractor.j2", schema=schema_str)
@@ -139,17 +137,17 @@ async def extract_batch(
         output: BatchExtractionOutput = result.output
     except Exception:
         success = False
-        observe_llm_request(model_name, monotonic() - start, success=False)
+        observe_llm_request(str(first_model), monotonic() - start, success=False)
         raise
 
     elapsed = monotonic() - start
-    observe_llm_request(model_name, elapsed, success=success)
+    observe_llm_request(str(first_model), elapsed, success=success)
 
     usage = TaskUsage(
         input_tokens=result.usage().input_tokens or 0,
         output_tokens=result.usage().output_tokens or 0,
         requests=1,
-        model_name=model_name,
+        model_name=str(first_model),
     )
 
     return output.pages, usage

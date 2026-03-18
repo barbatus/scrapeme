@@ -14,7 +14,7 @@ from app.pipeline.llm import ModelEnum
 T = TypeVar("T", bound=BaseModel)
 
 
-def _scrape_task_id(url: str) -> str:
+def scrape_task_id(url: str) -> str:
     return "scrape:" + hashlib.sha256(url.encode()).hexdigest()[:24]
 
 
@@ -22,7 +22,7 @@ def enqueue_scrape(url: str, *, use_proxy: bool = False, priority: int = 50) -> 
     """Enqueue a scrape_page task with a deterministic task ID."""
     from app.pipeline.scrape_tasks import scrape_page
 
-    task_id = _scrape_task_id(url)
+    task_id = scrape_task_id(url)
     scrape_page.apply_async(
         kwargs={"url": url, "use_proxy": use_proxy},
         task_id=task_id,
@@ -34,8 +34,8 @@ def enqueue_scrape(url: str, *, use_proxy: bool = False, priority: int = 50) -> 
 def enqueue_batch_extraction(
     batch: ExtractionBatch,
     prompt: str,
+    models: list[ModelEnum],
     schema: dict[str, object] | None = None,
-    models: list[ModelEnum] | None = None,
     *,
     priority: int = 50,
 ) -> str:

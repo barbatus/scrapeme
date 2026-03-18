@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import nest_asyncio
-
-nest_asyncio.apply()
-
 from collections.abc import AsyncGenerator, Generator
 from typing import Any
 from unittest.mock import patch
 
+import nest_asyncio
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine
@@ -18,6 +15,8 @@ from testcontainers.postgres import PostgresContainer
 
 from app.db.base import ORMBase
 from app.db.models import Execution  # noqa: F401 — register model before create_all
+
+nest_asyncio.apply()
 
 
 @pytest.fixture(scope="session")
@@ -86,7 +85,7 @@ def _bypass_rabbitmq():
 
         execution = get_execution(execution_id)
         if execution and execution.result:
-            return execution.result
+            return execution.result.model_dump(mode="json")
         raise RuntimeError(f"Execution {execution_id} has no result (status={getattr(execution, 'status', None)})")
 
     with (
