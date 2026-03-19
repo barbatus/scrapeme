@@ -5,6 +5,7 @@ from contextlib import suppress
 
 from hrequests import BrowserSession
 
+from app.pipeline.scraper.consent_cookies import CONSENT_COOKIES
 from app.settings import settings
 
 from .camoufox_browser import ProxyAuth, get_camoufox_session
@@ -13,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 # Per-process cached browser session (safe in prefork — one task at a time).
 _cached_session: BrowserSession | None = None
+_cached_headless: bool = False
 
 
 def _is_session_alive(session: BrowserSession) -> bool:
@@ -23,12 +25,15 @@ def _is_session_alive(session: BrowserSession) -> bool:
         return False
 
 
-def get_session(use_proxy: bool = False) -> BrowserSession:
+def get_session(
+    use_proxy: bool = False,
+    use_headless: bool = False,
+) -> BrowserSession:
     """Get or reuse a cached Camoufox browser session."""
-    global _cached_session
+    global _cached_session, _cached_headless
 
-    # Reuse cached session if alive.
-    if _cached_session is not None:
+    # Reuse cached session if alive and same headless mode.
+    if _cached_session is not None and _cached_headless == use_headless:
         if _is_session_alive(_cached_session):
             logger.info("browser.session.reuse", extra={"proxy": use_proxy})
             return _cached_session
@@ -39,16 +44,20 @@ def get_session(use_proxy: bool = False) -> BrowserSession:
 
     close_cached_session()
 
-    logger.info("browser.session.camoufox", extra={"proxy": use_proxy})
+    logger.info("browser.session.camoufox", extra={"proxy": use_proxy, "headless": use_headless})
     session = get_camoufox_session(
         proxy_auth=ProxyAuth(
             username=settings.proxy_username,
             key=settings.proxy_pwd,
         )
         if use_proxy and settings.proxy_username and settings.proxy_pwd
-        else None
+        else None,
+        use_headless=use_headless,
     )
+    session.inject_cookies(CONSENT_COOKIES)
+
     _cached_session = session
+    _cached_headless = use_headless
     return session
 
 

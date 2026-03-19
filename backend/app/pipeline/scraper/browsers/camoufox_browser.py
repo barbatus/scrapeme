@@ -52,6 +52,12 @@ class _DaemonEngine(BrowserEngine):
 class CamoufoxSession(BrowserSession):
     """BrowserSession subclass that sets status_code after navigation."""
 
+    def inject_cookies(self, cookies: list[dict[str, str]]) -> None:
+        """Inject cookies into the browser context."""
+        pw_page = object.__getattribute__(self.page, "_obj")
+        engine = object.__getattribute__(self.page, "_engine")
+        engine.execute(lambda: pw_page.context.add_cookies(cookies))
+
     def goto(
         self,
         url: str,
@@ -89,12 +95,20 @@ class ProxyAuth(TypedDict):
     key: str
 
 
-def get_camoufox_session(*, proxy_auth: ProxyAuth | None = None) -> CamoufoxSession:
+def get_camoufox_session(
+    *,
+    proxy_auth: ProxyAuth | None = None,
+    use_headless: bool = False,
+) -> CamoufoxSession:
     """Create a new Camoufox browser session with stealth settings."""
+
     engine = _DaemonEngine()
     session = hrequests.firefox.Session(timeout=30)
-    headless = "virtual" if platform.system() == "Linux" else False
-    return CamoufoxSession(
+    headless: bool | str = use_headless
+    if platform.system() == "Linux" and not use_headless:
+        headless = "virtual"
+
+    page = CamoufoxSession(
         engine=engine,
         session=session,
         mock_human=True,
@@ -110,3 +124,4 @@ def get_camoufox_session(*, proxy_auth: ProxyAuth | None = None) -> CamoufoxSess
         if proxy_auth
         else None,
     )
+    return page

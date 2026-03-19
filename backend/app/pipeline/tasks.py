@@ -16,7 +16,6 @@ logger = logging.getLogger(__name__)
 
 
 class BatchExtractionItem(BaseModel):
-    url: str
     result: dict[str, Any] | str | None = None
 
 

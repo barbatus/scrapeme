@@ -19,7 +19,7 @@ _COMMON_CONFIG: dict[str, object] = {
     "accept_content": ["json"],
     "task_serializer": "json",
     "result_serializer": "json",
-    "result_expires": 7 * 24 * 3600,  # 7 days
+    "result_expires": 1 * 24 * 3600,  # 1 day
     "task_acks_late": True,
     "task_reject_on_worker_lost": True,
     "worker_send_task_events": True,

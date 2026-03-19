@@ -15,7 +15,16 @@ logger = logging.getLogger(__name__)
 
 ACCEPT_RE: re.Pattern[str] = re.compile(
     r"accept\s+all|accept\s+cookies|alle\s+akzeptieren|tout\s+accepter"
-    r"|accepter\s+tout|aceptar\s+todo|agree\s+to\s+all|i\s+agree",
+    r"|accepter\s+tout|aceptar\s+todo|agree\s+to\s+all|i\s+agree"
+    r"|zaakceptuj\s+wszystko"  # Polish
+    r"|aceitar\s+tudo"  # Portuguese
+    r"|accetta\s+tutti"  # Italian
+    r"|alles\s+accepteren"  # Dutch
+    r"|acceptera\s+alla"  # Swedish
+    r"|godta\s+alle"  # Norwegian
+    r"|hyv.ksy\s+kaikki"  # Finnish
+    r"|accepter\s+alle"  # Danish
+    r"|p.ijmout\s+v.e",  # Czech
     re.I,
 )
 PRESS_AND_HOLD_RE: re.Pattern[str] = re.compile(r"Press & Hold", re.I)

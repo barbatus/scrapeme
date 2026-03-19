@@ -20,6 +20,7 @@ from app.pipeline.llm import ModelEnum
 class ExecutionRequest(BaseModel):
     models: list[ModelEnum] | None = None
     use_proxy: bool = False
+    use_cache: bool = True
 
 
 class ExecutionDetails(BaseModel):

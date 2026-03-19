@@ -33,7 +33,7 @@ class ScrapePageResult(BaseModel):
 def scrape_page(self: object, url: str, use_proxy: bool = False) -> dict[str, str | float | bool | int]:
     logger.info(f"Scraping {url} (proxy={use_proxy})")
 
-    config = ScraperConfig(url=url, use_proxy=use_proxy)
+    config = ScraperConfig(url=url, use_proxy=use_proxy, use_headless=True)
     result = scrape_md(config=config)
 
     domain = parse_domain(url)

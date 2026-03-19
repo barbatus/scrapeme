@@ -26,6 +26,7 @@ class GraphExecutionService:
         schema_json: dict[str, object] | None = None,
         models: list[ModelEnum] | None = None,
         use_proxy: bool = False,
+        use_cache: bool = True,
     ) -> UUID:
         """Create a new execution record and return its ID."""
         session = get_sync_session()
@@ -33,6 +34,7 @@ class GraphExecutionService:
             request = ExecutionRequest(
                 models=models,
                 use_proxy=use_proxy,
+                use_cache=use_cache,
             )
             execution = Execution(
                 id=execution_id,

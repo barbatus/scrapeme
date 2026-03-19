@@ -16,6 +16,7 @@ class ScrapeRequest(BaseModel):
     prompt: str | None = Field(None, description="Extraction prompt")
     schema_: dict[str, Any] | None = Field(None, alias="schema", description="JSON schema for structured output")
     use_proxy: bool = Field(False, description="Use proxy for scraping")
+    use_cache: bool = Field(True, description="Use cached scrape results for URLs")
     is_async: bool = Field(False, alias="async", description="Return immediately with execution ID")
 
     model_config = {"populate_by_name": True}

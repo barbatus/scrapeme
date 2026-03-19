@@ -30,7 +30,6 @@ MAX_PAGES_PER_BATCH: int = 40
 
 
 class PageExtraction(BaseModel):
-    url: str = Field(description="The exact URL from the page header")
     result: dict[str, Any] | str | None = Field(description="Extracted data for this page")
 
 
@@ -52,7 +51,7 @@ class ExtractionBatch:
     is_full: bool
 
     def __str__(self) -> str:
-        parts = [f"# PAGE {i + 1}, URL: `{page.url}`:\n{page.markdown}" for i, page in enumerate(self.pages)]
+        parts = [f"# PAGE {i + 1}:\n{page.markdown}" for i, page in enumerate(self.pages)]
         return "\n---\n".join(parts)
 
     @property
@@ -115,7 +114,7 @@ async def extract_batch(
 
     user_message = dedent(f"""\
         Here is the scraped content from {len(batch.pages)} pages.
-        Each page is separated by --- and starts with a header: # PAGE N, URL: `<url>`:
+        Each page is separated by --- and starts with a header: # PAGE N:
 
         <content>
         {batch}

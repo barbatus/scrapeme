@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import uuid
 from typing import TypeVar, overload
 
 from celery.result import AsyncResult
@@ -18,11 +19,14 @@ def scrape_task_id(url: str) -> str:
     return "scrape:" + hashlib.sha256(url.encode()).hexdigest()[:24]
 
 
-def enqueue_scrape(url: str, *, use_proxy: bool = False, priority: int = 50) -> str:
-    """Enqueue a scrape_page task with a deterministic task ID."""
+def enqueue_scrape(url: str, *, use_proxy: bool = False, use_cache: bool = True, priority: int = 50) -> str:
+    """Enqueue a scrape_page task with a deterministic (cacheable) or unique task ID."""
     from app.pipeline.scrape_tasks import scrape_page
 
-    task_id = scrape_task_id(url)
+    if use_cache:
+        task_id = scrape_task_id(url)
+    else:
+        task_id = f"scrape:{uuid.uuid4().hex[:24]}"
     scrape_page.apply_async(
         kwargs={"url": url, "use_proxy": use_proxy},
         task_id=task_id,

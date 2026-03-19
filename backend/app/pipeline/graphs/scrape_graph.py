@@ -75,6 +75,7 @@ class ScrapeState(BaseModel):
     schema_json_: dict[str, Any] | None = Field(None, alias="schema_json")
     models: list[ModelEnum]
     use_proxy: bool = False
+    use_cache: bool = True
 
     scrapes: PhaseProgress = Field(default_factory=PhaseProgress)
     extracts: PhaseProgress = Field(default_factory=PhaseProgress)
@@ -172,7 +173,7 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
         priority = _get_task_priority(state.execution_id)
 
         for url in state.urls:
-            task_id = enqueue_scrape(url, use_proxy=state.use_proxy, priority=priority)
+            task_id = enqueue_scrape(url, use_proxy=state.use_proxy, use_cache=state.use_cache, priority=priority)
             state.scrapes.batch_task_ids.add(task_id)
             state.task_url_map[task_id] = url
 
@@ -260,7 +261,11 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
         )
 
         for task_id, batch in batch_results:
-            state.extraction_results_by_task[task_id] = {item.url: item.result for item in batch.results}
+            mapping: dict[str, Any] = {}
+            for i, input_url in enumerate(batch.urls):
+                if i < len(batch.results):
+                    mapping[input_url] = batch.results[i].result
+            state.extraction_results_by_task[task_id] = mapping
             state.usage.add(batch.usage)
 
         state.current_node_progress = state.extracts.progress_pct

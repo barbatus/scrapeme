@@ -69,6 +69,7 @@ def create_execution(
     schema_json: dict[str, object] | None = None,
     models: list[ModelEnum] | None = None,
     use_proxy: bool = False,
+    use_cache: bool = True,
 ) -> str:
     """Create a new execution record and return its ID."""
     execution_id = uuid.uuid4()
@@ -80,6 +81,7 @@ def create_execution(
         schema_json=schema_json,
         models=models,
         use_proxy=use_proxy,
+        use_cache=use_cache,
     )
     return str(execution_id)
 
@@ -105,6 +107,7 @@ def start_graph(execution_id: str) -> None:
         schema_json=execution.schema_json,
         models=models,
         use_proxy=execution.request.use_proxy,
+        use_cache=execution.request.use_cache,
     )
 
     start_node_name = config.start_node_type.__name__
