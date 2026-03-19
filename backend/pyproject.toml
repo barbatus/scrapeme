@@ -27,10 +27,11 @@ jinja2 = "^3.1.0"
 markdownify = "^0.14.0"
 hrequests = {extras = ["all"], git = "https://github.com/barbatus/hrequests", rev = "33a083bb1962dbdf2333ddd11aa62050f104373a"}
 camoufox = {extras = ["geoip"], version = "^0.4.11"}
-capsolver-python = "^1.0.0"
 prometheus-client = "^0.21.0"
 sentry-sdk = { extras = ["fastapi", "celery"], version = "^2.0.0" }
 redis = "^7.3.0"
+capsolver = "^1.0.7"
+2captcha-python = "^2.0.5"
 
 [tool.poetry.group.dev.dependencies]
 ruff = "^0.8.0"
@@ -69,6 +70,7 @@ module = [
     "markdownify.*",
     "capsolver.*",
     "capsolver_python.*",
+    "twocaptcha.*",
     "camoufox.*",
     "prometheus_client.*",
 ]

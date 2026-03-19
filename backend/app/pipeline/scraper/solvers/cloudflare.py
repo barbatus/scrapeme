@@ -10,26 +10,21 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from hrequests import BrowserSession
 
-from app.settings import settings
-
-from .capsolver_client import create_and_poll
+from .capsolver_client import solve
+from .utils import CHROME_WIN_UA, build_proxy_string
 
 logger = logging.getLogger(__name__)
 
-_CF_CHALLENGE_RE: re.Pattern[str] = re.compile(
+CF_CHALLENGE_RE: re.Pattern[str] = re.compile(
     r"Just a moment|Verify you are human|security verification|Pardon Our Interruption",
     re.I,
-)
-
-_CHROME_WIN_UA: str = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
 
 def _is_cloudflare_challenge(page: BrowserSession) -> bool:
     """Detect whether the current page is a Cloudflare challenge/interstitial."""
     html = page.content
-    return bool(_CF_CHALLENGE_RE.search(html[:3000]))
+    return bool(CF_CHALLENGE_RE.search(html[:3000]))
 
 
 def _extract_turnstile_site_key(page: BrowserSession) -> str | None:
@@ -51,7 +46,7 @@ def _extract_turnstile_site_key(page: BrowserSession) -> str | None:
 
 def _solve_turnstile(site_key: str, page_url: str) -> str | None:
     """Solve a Cloudflare Turnstile widget via CapSolver."""
-    solution = create_and_poll(
+    solution = solve(
         {
             "type": "AntiTurnstileTaskProxyLess",
             "websiteURL": page_url,
@@ -63,25 +58,19 @@ def _solve_turnstile(site_key: str, page_url: str) -> str | None:
     return None
 
 
-def _build_proxy_string() -> str | None:
-    if not settings.proxy_username or not settings.proxy_pwd:
-        return None
-    return f"rp.evomi.com:1000:{settings.proxy_username}:{settings.proxy_pwd}"
-
-
 def _solve_js_challenge(page_url: str, html: str, user_agent: str) -> dict[str, Any] | None:
     """Solve a Cloudflare JS Challenge (interstitial) via CapSolver."""
-    proxy = _build_proxy_string()
+    proxy = build_proxy_string()
     if not proxy:
         logger.warning("cloudflare_solver.no_proxy_for_challenge")
         return None
-    return create_and_poll(
+    return solve(
         {
             "type": "AntiCloudflareTask",
             "websiteURL": page_url,
             "html": html[:50_000],
             "proxy": proxy,
-            "userAgent": _CHROME_WIN_UA,
+            "userAgent": CHROME_WIN_UA,
         }
     )
 

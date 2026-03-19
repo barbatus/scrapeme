@@ -1,0 +1,107 @@
+"""DataDome anti-bot solver via 2Captcha."""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hrequests import BrowserSession
+
+from app.settings import settings
+
+from .twocaptcha_client import solve_datadome
+
+logger = logging.getLogger(__name__)
+
+DATADOME_RE: re.Pattern[str] = re.compile(
+    r'src="(https://geo\.captcha-delivery\.com/captcha/\?[^"]+)"',
+)
+
+
+def is_datadome_challenge(page: BrowserSession) -> bool:
+    """Detect whether the current page is a DataDome challenge."""
+    html = page.content
+    return "captcha-delivery.com" in html and len(html) < 3000
+
+
+def _extract_captcha_url(page: BrowserSession) -> str | None:
+    match = DATADOME_RE.search(page.content)
+    if match:
+        return match.group(1).replace("&amp;", "&")
+    return None
+
+
+def solve_datadome_challenge(page: BrowserSession, *, domain: str) -> None:
+    """Detect and solve a DataDome challenge in the browser.
+
+    1. Detect DataDome challenge on the camoufox page
+    2. Extract captcha URL from the iframe
+    3. Solve via 2Captcha with the browser's own Firefox UA
+    4. Inject the returned datadome cookie into the browser
+    5. Reload the page
+    """
+    if not is_datadome_challenge(page):
+        return
+
+    captcha_url = _extract_captcha_url(page)
+    if not captcha_url:
+        logger.warning(f"datadome_solver.no_captcha_url domain={domain}")
+        return
+
+    if "t=bv" in captcha_url:
+        logger.warning(f"datadome_solver.ip_banned domain={domain}")
+        return
+
+    if not settings.proxy_username or not settings.proxy_pwd:
+        logger.warning(f"datadome_solver.no_proxy domain={domain}")
+        return
+
+    page_url: str = page.evaluate("window.location.href") or f"https://{domain}"
+    browser_ua: str = page.evaluate("navigator.userAgent") or ""
+
+    logger.info(f"datadome_solver.solving domain={domain}")
+
+    result = solve_datadome(
+        captcha_url=captcha_url,
+        page_url=page_url,
+        user_agent=browser_ua,
+        proxy_username=settings.proxy_username,
+        proxy_password=settings.proxy_pwd,
+    )
+
+    if not result:
+        logger.warning(f"datadome_solver.unsolved domain={domain}")
+        return
+
+    # 2captcha returns {"cookie": "datadome=xxx; ...", "code": "..."}
+    cookie_val = result.get("cookie", "")
+    if not cookie_val:
+        logger.warning(f"datadome_solver.no_cookie domain={domain}")
+        return
+
+    # Parse cookie — could be "datadome=xxx; ..." or just a value
+    if "=" in cookie_val:
+        name_part = cookie_val.split(";")[0]
+        cookie_name, _, cookie_value = name_part.partition("=")
+    else:
+        cookie_name = "datadome"
+        cookie_value = cookie_val
+
+    # Inject into camoufox session and reload
+    page.inject_cookies(
+        [
+            {
+                "name": cookie_name.strip(),
+                "value": cookie_value.strip(),
+                "domain": f".{domain}",
+                "path": "/",
+            }
+        ]
+    )
+
+    page.goto(page_url, wait_until="networkidle")
+    time.sleep(3)
+    logger.info(f"datadome_solver.solved domain={domain}")

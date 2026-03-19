@@ -5,9 +5,13 @@ import platform
 from contextlib import suppress
 from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING, TypedDict
+from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
+
+    from playwright.async_api import Request as AsyncRequest
+    from playwright.async_api import Route as AsyncRoute
 
 import hrequests
 from hrequests import BrowserSession
@@ -52,6 +56,8 @@ class _DaemonEngine(BrowserEngine):
 class CamoufoxSession(BrowserSession):
     """BrowserSession subclass that sets status_code after navigation."""
 
+    _routes_installed: bool = False
+
     def inject_cookies(self, cookies: list[dict[str, str]]) -> None:
         """Inject cookies into the browser context."""
         pw_page = object.__getattribute__(self.page, "_obj")
@@ -66,9 +72,45 @@ class CamoufoxSession(BrowserSession):
         wait_until: str = "domcontentloaded",
         **kwargs: object,
     ) -> object:
+        self._install_blocking_routes(url)
         resp = self.page.goto(url, timeout=timeout, wait_until=wait_until)
         self.status_code = resp.status
         return resp
+
+    def _install_blocking_routes(self, url: str) -> None:
+        if self._routes_installed:
+            return
+        allowed_host = urlparse(url).hostname
+
+        engine: _DaemonEngine = object.__getattribute__(self.page, "_engine")
+
+        # Scripts from these hosts must run (anti-bot challenges, consent, etc.)
+        allowed_script_hosts = {
+            allowed_host,
+            "captcha-delivery.com",
+            "ct.captcha-delivery.com",
+            "geo.captcha-delivery.com",
+            "challenges.cloudflare.com",
+            "www.google.com",
+            "www.gstatic.com",
+            "consent.google.com",
+        }
+
+        async def block_handler(route: AsyncRoute, request: AsyncRequest) -> None:
+            rtype = request.resource_type
+            if rtype in ("media", "font", "stylesheet"):
+                await route.abort()
+                return
+            if rtype == "script":
+                req_host = urlparse(request.url).hostname or ""
+                if not any(req_host == h or req_host.endswith(f".{h}") for h in allowed_script_hosts):
+                    await route.abort()
+                    return
+            await route.continue_()
+
+        context = object.__getattribute__(self.page, "_obj").context
+        engine.execute(lambda: context.route("**/*", block_handler))
+        self._routes_installed = True
 
     def mouse_hold(self, x: float, y: float, duration: float = 10) -> None:
         """Move to (x, y), press mouse, hold for *duration* seconds, then release."""

@@ -36,7 +36,8 @@ class Settings(BaseSettings):
     proxy_url: str = ""
     proxy_username: str = ""
     proxy_pwd: str = ""
-    capsolver_api_key: str
+    capsolver_api_key: str = ""
+    captcha_token: str = ""  # 2captcha API key
 
     # Observability
     sentry_dsn: str = ""

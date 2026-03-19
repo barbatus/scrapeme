@@ -24,6 +24,7 @@ from app.pipeline.scraper.helpers import (
 from app.pipeline.scraper.solvers import (
     solve_captcha,
     solve_cloudflare_challenge,
+    solve_datadome_challenge,
     solve_press_and_hold,
 )
 
@@ -87,6 +88,7 @@ def scrape_md(
 
         # Handle bot protection
         solve_cloudflare_challenge(page, domain=domain)
+        solve_datadome_challenge(page, domain=domain)
         solve_press_and_hold(page, domain=domain)
 
         html = page.content
@@ -112,7 +114,6 @@ def scrape_md(
             solved = solve_captcha(page, url)
             if not solved:
                 raise BotDetectedException(config.url, "Captcha detected but unsolved", stats)
-            # Re-fetch content after solving
             html = page.content
             markdown = html_to_markdown(html)
 
