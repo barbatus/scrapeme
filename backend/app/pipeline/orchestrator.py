@@ -16,7 +16,7 @@ from pydantic_graph.nodes import BaseNode
 
 from app.db.models import ExecutionStatus, GraphType
 from app.pipeline.graphs.scrape_graph import (
-    DispatchScrape,
+    RouteNode,
     ScrapeOutput,
     ScrapeState,
     scrape_graph,
@@ -43,7 +43,7 @@ GRAPH_REGISTRY: dict[GraphType, GraphConfig] = {
     GraphType.SCRAPE: GraphConfig(
         state_type=ScrapeState,
         graph=scrape_graph,
-        start_node_type=DispatchScrape,
+        start_node_type=RouteNode,
     ),
 }
 
@@ -70,6 +70,8 @@ def create_execution(
     models: list[ModelEnum] | None = None,
     use_proxy: bool = False,
     use_cache: bool = True,
+    search: str | None = None,
+    search_limit: int = 3,
 ) -> str:
     """Create a new execution record and return its ID."""
     execution_id = uuid.uuid4()
@@ -82,6 +84,8 @@ def create_execution(
         models=models,
         use_proxy=use_proxy,
         use_cache=use_cache,
+        search=search,
+        search_limit=search_limit,
     )
     return str(execution_id)
 
@@ -108,6 +112,8 @@ def start_graph(execution_id: str) -> None:
         models=models,
         use_proxy=execution.request.use_proxy,
         use_cache=execution.request.use_cache,
+        search=execution.request.search,
+        search_limit=execution.request.search_limit,
     )
 
     start_node_name = config.start_node_type.__name__

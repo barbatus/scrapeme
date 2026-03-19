@@ -30,10 +30,12 @@ class ScrapePageResult(BaseModel):
     retry_backoff=True,
     retry_backoff_max=60,
 )
-def scrape_page(self: object, url: str, use_proxy: bool = False) -> dict[str, str | float | bool | int]:
-    logger.info(f"Scraping {url} (proxy={use_proxy})")
+def scrape_page(
+    self: object, url: str, use_proxy: bool = False, use_headless: bool = True,
+) -> dict[str, str | float | bool | int]:
+    logger.info(f"Scraping {url} (proxy={use_proxy}, headless={use_headless})")
 
-    config = ScraperConfig(url=url, use_proxy=use_proxy, use_headless=True)
+    config = ScraperConfig(url=url, use_proxy=use_proxy, use_headless=use_headless)
     result = scrape_md(config=config)
 
     domain = parse_domain(url)

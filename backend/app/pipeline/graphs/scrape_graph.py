@@ -2,6 +2,7 @@
 
 Pipeline with batched extraction:
 
+0. SearchNode (optional) — scrape Google/Bing, parse results, populate URLs.
 1. DispatchScrape — enqueue scrape tasks for all URLs.
 2. DrainScrapeAndDispatchExtract — drain completed scrapes; once all done,
    compute token-bounded batches and dispatch batch extraction tasks.
@@ -13,6 +14,7 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any, Literal, TypeVar
+from urllib.parse import quote_plus
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_graph import BaseNode, End, Graph, GraphRunContext
@@ -21,6 +23,7 @@ from sqlalchemy import func, select
 from app.db import close_sync_session, get_sync_session
 from app.db.models import Execution, ExecutionStatus, ScrapeResponseItem, ScrapeResult
 from app.pipeline.agents.extractor import compute_extraction_batches
+from app.pipeline.agents.search import parse_search_results
 from app.pipeline.llm import ModelEnum
 from app.pipeline.scrape_tasks import ScrapePageResult
 from app.pipeline.tasks import BatchExtractionResult
@@ -76,6 +79,12 @@ class ScrapeState(BaseModel):
     models: list[ModelEnum]
     use_proxy: bool = False
     use_cache: bool = True
+    search: str | None = None
+    search_limit: int = 3
+
+    # Search phase tracking
+    search_task_id: str | None = None
+    search_engine: Literal["google", "bing"] = "google"
 
     scrapes: PhaseProgress = Field(default_factory=PhaseProgress)
     extracts: PhaseProgress = Field(default_factory=PhaseProgress)
@@ -158,6 +167,88 @@ def drain_tasks(
             step.done.add(BatchStatus(status="failed", task_id=task_id, error_message="Drain timeout"))
 
     return results
+
+
+GOOGLE_SEARCH_URL = "https://www.google.com/search?q={query}&hl=en"
+BING_SEARCH_URL = "https://www.bing.com/search?q={query}&setlang=en"
+
+
+class RouteNode(BaseNode[ScrapeState, None, ScrapeOutput]):
+    """Route to SearchNode or DispatchScrape based on request params."""
+
+    async def run(self, ctx: GraphRunContext[ScrapeState]) -> SearchNode | DispatchScrape:
+        if ctx.state.search:
+            return SearchNode()
+        return DispatchScrape()
+
+
+def _dispatch_search_scrape(*, execution_id: str, search_engine: Literal["google", "bing"], search: str) -> str:
+    url_template = GOOGLE_SEARCH_URL if search_engine == "google" else BING_SEARCH_URL
+    search_url = url_template.format(query=quote_plus(search))
+
+    priority = _get_task_priority(execution_id)
+    task_id = enqueue_scrape(search_url, use_proxy=True, use_cache=False, priority=priority)
+    logger.info("graph.search.dispatched", extra={"engine": search_engine, "query": search})
+    return task_id
+
+
+class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
+    """Scrape a search engine, parse results with LLM, and populate state.urls.
+
+    Phase 1: enqueue search scrape.
+    Phase 2: drain result, parse with LLM, set URLs.
+    Falls back to Bing if Google scrape fails or returns empty results.
+    """
+
+    async def run(self, ctx: GraphRunContext[ScrapeState]) -> SearchNode | DispatchScrape | End[ScrapeOutput]:
+        state = ctx.state
+
+        # Phase 1: dispatch search scrape
+        if state.search_task_id is None and state.search:
+            state.search_task_id = _dispatch_search_scrape(
+                execution_id=state.execution_id,
+                search_engine=state.search_engine,
+                search=state.search,
+            )
+            return SearchNode()
+
+        # Phase 2: drain and parse
+        task_id = state.search_task_id
+        assert task_id is not None
+        if not is_task_ready(task_id):
+            return SearchNode()
+
+        try:
+            result = get_task_result(task_id, ScrapePageResult)
+            markdown = result.markdown.strip()
+        except Exception as e:
+            logger.warning("graph.search.scrape_failed", extra={"engine": state.search_engine, "error": str(e)})
+            markdown = None
+
+        if not markdown or len(markdown) < 200:
+            if state.search_engine == "google":
+                logger.info("graph.search.fallback_to_bing")
+                state.search_engine = "bing"
+                state.search_task_id = None
+                return SearchNode()
+            logger.error("graph.search.both_failed", extra={"query": state.search})
+            return End(ScrapeOutput(responses=[]))
+
+        # Parse search results with LLM
+        try:
+            search_results = await parse_search_results(markdown)
+        except Exception as e:
+            logger.error("graph.search.parse_failed", extra={"error": str(e)})
+            return End(ScrapeOutput(responses=[]))
+
+        urls = [r.url for r in search_results[: state.search_limit]]
+        if not urls:
+            logger.warning("graph.search.no_results", extra={"query": state.search})
+            return End(ScrapeOutput(responses=[]))
+
+        state.urls = urls
+        logger.info("graph.search.resolved", extra={"count": len(urls), "urls": urls})
+        return DispatchScrape()
 
 
 class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
@@ -305,5 +396,5 @@ def _build_output(state: ScrapeState) -> ScrapeOutput:
 
 
 scrape_graph: Graph[ScrapeState, None, ScrapeOutput] = Graph(
-    nodes=[DispatchScrape, DrainScrapeAndDispatchExtract, WaitExtract],
+    nodes=[RouteNode, SearchNode, DispatchScrape, DrainScrapeAndDispatchExtract, WaitExtract],
 )

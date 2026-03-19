@@ -34,6 +34,8 @@ async def scrape(request: ScrapeRequest) -> ScrapeResponse:
         models=request.models,
         use_proxy=request.use_proxy,
         use_cache=request.use_cache,
+        search=request.search,
+        search_limit=request.search_limit,
     )
 
     start_graph.apply_async(

@@ -19,7 +19,14 @@ def scrape_task_id(url: str) -> str:
     return "scrape:" + hashlib.sha256(url.encode()).hexdigest()[:24]
 
 
-def enqueue_scrape(url: str, *, use_proxy: bool = False, use_cache: bool = True, priority: int = 50) -> str:
+def enqueue_scrape(
+    url: str,
+    *,
+    use_proxy: bool = False,
+    use_cache: bool = True,
+    use_headless: bool = True,
+    priority: int = 50,
+) -> str:
     """Enqueue a scrape_page task with a deterministic (cacheable) or unique task ID."""
     from app.pipeline.scrape_tasks import scrape_page
 
@@ -28,7 +35,7 @@ def enqueue_scrape(url: str, *, use_proxy: bool = False, use_cache: bool = True,
     else:
         task_id = f"scrape:{uuid.uuid4().hex[:24]}"
     scrape_page.apply_async(
-        kwargs={"url": url, "use_proxy": use_proxy},
+        kwargs={"url": url, "use_proxy": use_proxy, "use_headless": use_headless},
         task_id=task_id,
         priority=priority,
     )

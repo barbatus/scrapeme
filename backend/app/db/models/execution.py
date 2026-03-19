@@ -21,6 +21,8 @@ class ExecutionRequest(BaseModel):
     models: list[ModelEnum] | None = None
     use_proxy: bool = False
     use_cache: bool = True
+    search: str | None = None
+    search_limit: int = 3
 
 
 class ExecutionDetails(BaseModel):
