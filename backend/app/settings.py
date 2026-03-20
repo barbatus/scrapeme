@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     proxy_pwd: str = ""
     capsolver_api_key: str = ""
     captcha_token: str = ""  # 2captcha API key
+    cdp_url: str = ""  # CDP WebSocket endpoint
 
     # Observability
     sentry_dsn: str = ""

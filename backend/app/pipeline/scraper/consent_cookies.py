@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-CONSENT_COOKIES: list[dict[str, str]] = [
+CONSENT_COOKIES: list[dict[str, object]] = [
     # Google / YouTube (SOCS = protobuf-encoded EU consent acceptance)
     {"name": "SOCS", "value": "CAESHAgCEhJnd3NfMjAyNDAzMTItMF9SQzIaBgiA_LivBg", "domain": ".google.com", "path": "/"},
     {"name": "CONSENT", "value": "YES+cb", "domain": ".google.com", "path": "/"},

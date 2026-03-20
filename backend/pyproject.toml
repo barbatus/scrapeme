@@ -72,6 +72,7 @@ module = [
     "capsolver_python.*",
     "twocaptcha.*",
     "camoufox.*",
+    "hrequests.*",
     "prometheus_client.*",
 ]
 ignore_missing_imports = true

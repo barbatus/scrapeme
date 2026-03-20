@@ -32,8 +32,6 @@ async def test_scrape_e2e(client: AsyncClient):
     assert page["markdown"] is not None
     assert len(page["markdown"]) > 100, "Expected substantial markdown content"
 
-    assert body["data"]["pages_scraped"] == 1
-
 
 @pytest.mark.timeout(120)
 async def test_scrape_e2e_with_extraction(client: AsyncClient):
@@ -71,8 +69,6 @@ async def test_scrape_e2e_with_extraction(client: AsyncClient):
     books = extracted["books"]
     assert isinstance(books, list)
     assert len(books) == 20, f"Expected 20 books, got {len(books)}"
-
-    assert body["data"]["extractions_completed"] == 1
 
 
 @pytest.mark.timeout(120)

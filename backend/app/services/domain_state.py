@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from pydantic import BaseModel
+
+from app.services.redis import get_redis
+
+logger = logging.getLogger(__name__)
+
+DOMAIN_STATE_TTL_SEC: int = 3600 * 24  # 24h
+DOMAIN_STATE_KEY_PREFIX: str = "domain_state:"
+
+
+class DomainState(BaseModel):
+    proxy_used: bool = False
+    headless_used: bool = True
+    cdp_used: bool = False
+    browser_state: dict[str, Any] | None = None  # Playwright storage_state
+
+
+class DomainStateService:
+    """Load and save per-domain scraping state from Redis."""
+
+    def load(self, domain: str) -> DomainState | None:
+        try:
+            data = get_redis().get(f"{DOMAIN_STATE_KEY_PREFIX}{domain}")
+            if data:
+                return DomainState.model_validate_json(data)
+        except Exception:
+            pass
+        return None
+
+    def save(self, domain: str, state: DomainState) -> None:
+        try:
+            get_redis().setex(
+                f"{DOMAIN_STATE_KEY_PREFIX}{domain}",
+                DOMAIN_STATE_TTL_SEC,
+                state.model_dump_json(),
+            )
+        except Exception:
+            pass
+
+
+domain_state_service = DomainStateService()

@@ -7,14 +7,15 @@ import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hrequests import BrowserSession
+    from app.pipeline.scraper.helpers import PageSession
+
+from ..helpers import check_press_and_hold
 
 logger = logging.getLogger(__name__)
 
 
-def solve_press_and_hold(page: BrowserSession, *, domain: str) -> None:
+def solve_press_and_hold(page: PageSession, *, domain: str) -> None:
     """Attempt to solve PerimeterX press-and-hold / click-to-verify bot challenges."""
-    from app.pipeline.scraper.helpers import check_press_and_hold
 
     has_challenge = check_press_and_hold(page) or page.find_all("#px-captcha")
     if not has_challenge:

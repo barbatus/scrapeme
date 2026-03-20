@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncGenerator, Generator
 from typing import Any
 from unittest.mock import patch
@@ -12,6 +13,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.postgres import PostgresContainer
+
+os.environ.setdefault("TESTCONTAINERS_RYUK_DISABLED", "true")
 
 from app.db.base import ORMBase
 from app.db.models import Execution  # noqa: F401 — register model before create_all
@@ -73,13 +76,7 @@ def _celery_eager():
 
 
 @pytest.fixture(autouse=True)
-def _bypass_rabbitmq():
-    """
-    The only non-Celery RabbitMQ usage: wait_for_result and _publish_result use kombu directly.
-    With eager tasks the pipeline completes synchronously before wait_for_result is called,
-    so we just read the finished result from the DB.
-    """
-
+def _bypass_pubsub():
     async def _wait_for_result(execution_id: str) -> dict[str, Any]:
         from app.services.execution_service import get_execution
 

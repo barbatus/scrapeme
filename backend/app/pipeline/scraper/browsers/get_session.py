@@ -9,6 +9,7 @@ from app.pipeline.scraper.consent_cookies import CONSENT_COOKIES
 from app.settings import settings
 
 from .camoufox_browser import ProxyAuth, get_camoufox_session
+from .cdp_session import CDPSession
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +29,20 @@ def _is_session_alive(session: BrowserSession) -> bool:
 def get_session(
     use_proxy: bool = False,
     use_headless: bool = False,
-) -> BrowserSession:
-    """Get or reuse a cached Camoufox browser session."""
+    use_cdp: bool = False,
+    browser_state: dict[str, object] | None = None,
+) -> BrowserSession | CDPSession:
+    """Get or reuse a cached Camoufox browser session, or a CDP session."""
     global _cached_session, _cached_headless
+
+    if use_cdp and settings.cdp_url:
+        close_cached_session()
+        logger.info("browser.session.cdp")
+        return CDPSession(endpoint_url=settings.cdp_url)
+
+    # When browser_state is provided, always create a fresh session to apply it
+    if browser_state:
+        close_cached_session()
 
     # Reuse cached session if alive and same headless mode.
     if _cached_session is not None and _cached_headless == use_headless:
@@ -44,17 +56,20 @@ def get_session(
 
     close_cached_session()
 
-    logger.info("browser.session.camoufox", extra={"proxy": use_proxy, "headless": use_headless})
-    session = get_camoufox_session(
-        proxy_auth=ProxyAuth(
-            username=settings.proxy_username,
-            key=settings.proxy_pwd,
-        )
+    proxy_auth = (
+        ProxyAuth(username=settings.proxy_username, key=settings.proxy_pwd)
         if use_proxy and settings.proxy_username and settings.proxy_pwd
-        else None,
-        use_headless=use_headless,
+        else None
     )
-    session.inject_cookies(CONSENT_COOKIES)
+
+    session = get_camoufox_session(
+        proxy_auth=proxy_auth,
+        use_headless=use_headless,
+        browser_state=browser_state,
+    )
+
+    if not browser_state:
+        session.inject_cookies(CONSENT_COOKIES)
 
     _cached_session = session
     _cached_headless = use_headless

@@ -8,7 +8,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from hrequests import BrowserSession
+    from app.pipeline.scraper.helpers import PageSession
 
 from .capsolver_client import solve
 from .utils import CHROME_WIN_UA, build_proxy_string
@@ -21,13 +21,13 @@ CF_CHALLENGE_RE: re.Pattern[str] = re.compile(
 )
 
 
-def _is_cloudflare_challenge(page: BrowserSession) -> bool:
+def _is_cloudflare_challenge(page: PageSession) -> bool:
     """Detect whether the current page is a Cloudflare challenge/interstitial."""
     html = page.content
     return bool(CF_CHALLENGE_RE.search(html[:3000]))
 
 
-def _extract_turnstile_site_key(page: BrowserSession) -> str | None:
+def _extract_turnstile_site_key(page: PageSession) -> str | None:
     """Try to extract the Turnstile sitekey from the page."""
     result = page.evaluate("""
         (() => {
@@ -75,7 +75,7 @@ def _solve_js_challenge(page_url: str, html: str, user_agent: str) -> dict[str, 
     )
 
 
-def solve_cloudflare_challenge(page: BrowserSession, *, domain: str) -> None:
+def solve_cloudflare_challenge(page: PageSession, *, domain: str) -> None:
     """Detect and solve a Cloudflare challenge on the current page.
 
     Tries Turnstile first (widget with sitekey), then falls back to

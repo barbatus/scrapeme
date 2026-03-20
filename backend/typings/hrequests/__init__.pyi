@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from hrequests.browser.browser import BrowserEngine as BrowserEngine
+from hrequests.browser.browser import BrowserObjectWrapper as BrowserObjectWrapper
 from hrequests.browser.browser import _Page
 from hrequests.session import TLSSession as TLSSession
 
@@ -24,11 +25,21 @@ class BrowserElement:
     parent: BrowserElement | None
     def click(self) -> None: ...
 
+class _Proxy:
+    def to_playwright(self) -> dict[str, str] | None: ...
+
 class BrowserSession:
     url: str
     content: str
     status_code: int | None
     page: _Page
+    engine: BrowserEngine
+    proxy: _Proxy | None
+    verify: bool
+    browser: str
+    launch_options: dict[str, object]
+    context: BrowserObjectWrapper | None
+    client: object
     def __init__(
         self,
         *,
@@ -47,7 +58,7 @@ class BrowserSession:
     def evaluate(self, script: str, **kwargs: object) -> Any: ...
     def find_all(self, selector: str, **kwargs: object) -> list[BrowserElement]: ...
     def mouse_hold(self, x: float, y: float, duration: float = ...) -> None: ...
-    def inject_cookies(self, cookies: list[dict[str, str]]) -> None: ...
+    def inject_cookies(self, cookies: list[dict[str, object]]) -> None: ...
     def close(self) -> None: ...
 
 def get(url: str, *, timeout: int = ..., **kwargs: object) -> Response: ...

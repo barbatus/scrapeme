@@ -11,6 +11,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from hrequests import BrowserElement, BrowserSession
 
+    from app.pipeline.scraper.browsers.cdp_session import CDPSession
+
+    # Common type for any browser-like page object
+    PageSession = BrowserSession | CDPSession
+
 logger = logging.getLogger(__name__)
 
 ACCEPT_RE: re.Pattern[str] = re.compile(
@@ -47,9 +52,11 @@ class ScrapeStats:
     duration_sec: float
     proxy_used: bool
     attempts: int
+    headless_used: bool = True
+    cdp_used: bool = False
 
 
-def accept_all_cookies(page: BrowserSession, *, domain: str) -> None:
+def accept_all_cookies(page: PageSession, *, domain: str) -> None:
     """Find and click cookie consent buttons on the page."""
     buttons = page.find_all("button, input, a")
     logger.debug("scrape_helpers.accepting_cookies", extra={"domain": domain})
@@ -62,7 +69,7 @@ def accept_all_cookies(page: BrowserSession, *, domain: str) -> None:
             break
 
 
-def check_press_and_hold(page: BrowserSession) -> BrowserElement | None:
+def check_press_and_hold(page: PageSession) -> BrowserElement | None:
     """Check if the page has a press-and-hold bot challenge."""
     for el in page.find_all("iframe"):
         if "human verification challenge" in (el.attrs.get("title") or "").casefold():
@@ -70,7 +77,7 @@ def check_press_and_hold(page: BrowserSession) -> BrowserElement | None:
     return None
 
 
-def check_bot_is_detected(page: BrowserSession) -> re.Match[str] | None:
+def check_bot_is_detected(page: PageSession) -> re.Match[str] | None:
     """Check page content for common bot detection patterns."""
     from markdownify import markdownify as md
 
@@ -78,7 +85,7 @@ def check_bot_is_detected(page: BrowserSession) -> re.Match[str] | None:
     return CHECK_BOT_RE.search(content)
 
 
-def check_captcha(page: BrowserSession) -> re.Match[str] | None:
+def check_captcha(page: PageSession) -> re.Match[str] | None:
     """Check page content for captcha challenges."""
     from markdownify import markdownify as md
 

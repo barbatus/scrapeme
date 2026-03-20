@@ -1,4 +1,4 @@
-.PHONY: install api worker-scrape worker-agent workers migrate migration-generate lint typecheck \
+.PHONY: install api worker-scrape worker-agent workers migrate migration-generate lint typecheck test \
        docker-up docker-down docker-build deploy-hetzner update-ip-hetzner terraform-plan terraform-apply \
        connect-staging-db connect-prod-db stop-workers-hetzner start-workers-hetzner watch-logs-hetzner
 
@@ -35,6 +35,9 @@ lint:
 
 typecheck:
 	poetry run mypy app/
+
+test:
+	poetry run pytest tests/ -v
 
 format:
 	poetry run ruff format app alembic

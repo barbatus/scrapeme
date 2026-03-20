@@ -7,21 +7,15 @@ import json
 import logging
 from typing import Any
 
-from redis import Redis
-
 from app.db import close_sync_session, get_sync_session
 from app.db.models import Execution
-from app.settings import settings
+from app.services.redis import get_redis
 
 logger = logging.getLogger(__name__)
 
 RESULT_KEY_PREFIX = "scrape_result:"
 RESULT_TTL_SEC = 4 * 3600  # 4 hours
 RESULT_WAIT_TIMEOUT_SEC = 300
-
-
-def redis() -> Redis[str]:
-    return Redis.from_url(settings.redis_url, decode_responses=True)
 
 
 def get_execution(execution_id: str) -> Execution | None:
@@ -35,7 +29,7 @@ def get_execution(execution_id: str) -> Execution | None:
 
 def publish_result(execution_id: str, result: dict[str, Any]) -> None:
     """Push execution result to a Redis list (for BLPOP) and store with TTL."""
-    r = redis()
+    r = get_redis(decode_responses=True)
     key = f"{RESULT_KEY_PREFIX}{execution_id}"
     payload = json.dumps(result)
     r.setex(key, RESULT_TTL_SEC, payload)
@@ -47,7 +41,7 @@ def publish_result(execution_id: str, result: dict[str, Any]) -> None:
 def get_result_from_broker(execution_id: str) -> dict[str, Any] | None:
     """Retrieve a cached result from Redis by execution ID."""
     try:
-        r = redis()
+        r = get_redis(decode_responses=True)
         raw = r.get(f"{RESULT_KEY_PREFIX}{execution_id}")
         r.close()
         if raw:
@@ -63,7 +57,7 @@ async def wait_for_result(execution_id: str) -> dict[str, Any]:
     loop = asyncio.get_running_loop()
 
     def blocking_wait() -> dict[str, Any]:
-        r = redis()
+        r = get_redis(decode_responses=True)
         key = f"{RESULT_KEY_PREFIX}{execution_id}:notify"
         try:
             item = r.blpop(key, timeout=RESULT_WAIT_TIMEOUT_SEC)

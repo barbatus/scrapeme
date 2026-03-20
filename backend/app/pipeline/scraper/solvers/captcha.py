@@ -8,14 +8,14 @@ import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hrequests import BrowserSession
+    from app.pipeline.scraper.helpers import PageSession
 
 from .capsolver_client import solve_hcaptcha, solve_recaptcha_v2
 
 logger = logging.getLogger(__name__)
 
 
-def _detect_captcha_type(page: BrowserSession) -> str | None:
+def _detect_captcha_type(page: PageSession) -> str | None:
     """Detect reCAPTCHA v2 or hCaptcha on the page."""
     html = page.content.lower()
     if "recaptcha" in html or "g-recaptcha" in html:
@@ -25,7 +25,7 @@ def _detect_captcha_type(page: BrowserSession) -> str | None:
     return None
 
 
-def _extract_captcha_sitekey(page: BrowserSession) -> str | None:
+def _extract_captcha_sitekey(page: PageSession) -> str | None:
     """Extract captcha sitekey from page HTML."""
     html = page.content
     match = re.search(r'data-sitekey=["\']([a-zA-Z0-9_-]+)["\']', html)
@@ -37,7 +37,7 @@ def _extract_captcha_sitekey(page: BrowserSession) -> str | None:
     return None
 
 
-def solve_captcha(page: BrowserSession, url: str) -> bool:
+def solve_captcha(page: PageSession, url: str) -> bool:
     """Solve a reCAPTCHA v2 or hCaptcha challenge using CapSolver."""
     sitekey = _extract_captcha_sitekey(page)
     captcha_type = _detect_captcha_type(page)

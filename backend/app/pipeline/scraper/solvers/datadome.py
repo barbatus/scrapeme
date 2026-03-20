@@ -8,7 +8,7 @@ import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hrequests import BrowserSession
+    from app.pipeline.scraper.helpers import PageSession
 
 from app.settings import settings
 
@@ -21,20 +21,20 @@ DATADOME_RE: re.Pattern[str] = re.compile(
 )
 
 
-def is_datadome_challenge(page: BrowserSession) -> bool:
+def is_datadome_challenge(page: PageSession) -> bool:
     """Detect whether the current page is a DataDome challenge."""
     html = page.content
     return "captcha-delivery.com" in html and len(html) < 3000
 
 
-def _extract_captcha_url(page: BrowserSession) -> str | None:
+def _extract_captcha_url(page: PageSession) -> str | None:
     match = DATADOME_RE.search(page.content)
     if match:
         return match.group(1).replace("&amp;", "&")
     return None
 
 
-def solve_datadome_challenge(page: BrowserSession, *, domain: str) -> None:
+def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
     """Detect and solve a DataDome challenge in the browser.
 
     1. Detect DataDome challenge on the camoufox page
