@@ -23,8 +23,10 @@ def enqueue_scrape(
     url: str,
     *,
     use_proxy: bool = False,
-    use_cache: bool = True,
+    use_cache: bool = False,
     use_headless: bool = True,
+    max_retry: int = 5,
+    skip_cdp: bool = False,
     priority: int = 50,
 ) -> str:
     """Enqueue a scrape_page task with a deterministic (cacheable) or unique task ID."""
@@ -35,7 +37,13 @@ def enqueue_scrape(
     else:
         task_id = f"scrape:{uuid.uuid4().hex[:24]}"
     scrape_page.apply_async(
-        kwargs={"url": url, "use_proxy": use_proxy, "use_headless": use_headless},
+        kwargs={
+            "url": url,
+            "use_proxy": use_proxy,
+            "use_headless": use_headless,
+            "max_retry": max_retry,
+            "skip_cdp": skip_cdp,
+        },
         task_id=task_id,
         priority=priority,
     )

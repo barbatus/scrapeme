@@ -78,9 +78,17 @@ class CamoufoxSession(BlockingRoutesMixin, BrowserSession):
     """BrowserSession subclass with storage_state support and route blocking."""
 
     _browser_state: dict[str, Any] | None = None
+    _block_resources: bool = True
 
-    def __init__(self, *, browser_state: dict[str, Any] | None = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        browser_state: dict[str, Any] | None = None,
+        block_resources: bool = True,
+        **kwargs: Any,
+    ) -> None:
         self._browser_state = browser_state
+        self._block_resources = block_resources
         super().__init__(**kwargs)
 
     def inject_cookies(self, cookies: list[dict[str, object]]) -> None:
@@ -95,7 +103,8 @@ class CamoufoxSession(BlockingRoutesMixin, BrowserSession):
         wait_until: str = "domcontentloaded",
         **kwargs: object,
     ) -> object:
-        self._install_blocking_routes(self.context, url)
+        if self._block_resources:
+            self._install_blocking_routes(self.context, url)
         resp = self.page.goto(url, timeout=timeout, wait_until=wait_until)
         self.status_code = resp.status
         return resp
@@ -141,6 +150,7 @@ def get_camoufox_session(
     proxy_auth: ProxyAuth | None = None,
     use_headless: bool = False,
     browser_state: dict[str, object] | None = None,
+    block_resources: bool = False,
 ) -> CamoufoxSession:
     """Create a new Camoufox browser session.
 
@@ -161,7 +171,8 @@ def get_camoufox_session(
         humanize=True,
         locale=["en-US"],
         enable_cache=True,
-        block_images=True,
+        block_images=block_resources,
+        block_resources=block_resources,
         browser_state=browser_state,
         proxy=evomi.ResidentialProxy(
             username=proxy_auth["username"],

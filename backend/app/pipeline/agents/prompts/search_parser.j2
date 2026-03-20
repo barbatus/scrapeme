@@ -4,7 +4,7 @@ Extract all organic search results (not ads, not "People also ask", not related 
 
 For each result extract:
 - title: the result title
-- url: the full URL of the result
+- url: the full, absolute URL of the result (e.g. https://example.com/page). If the URL is a Google redirect like /url?q=https://example.com/..., extract just the target URL after q=. Never return relative URLs or empty strings.
 - description: the snippet/description text
 
-Return them in the order they appear on the page. Only include results that have both a title and a URL.
+Return them in the order they appear on the page. Only include results that have both a title and a valid absolute URL starting with http.

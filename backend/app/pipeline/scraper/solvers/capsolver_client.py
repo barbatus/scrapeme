@@ -24,10 +24,16 @@ def solve(task: dict[str, Any]) -> dict[str, Any] | None:
         return None
 
 
-def solve_recaptcha_v2(website_url: str, website_key: str) -> dict[str, Any] | None:
+def solve_recaptcha_v2(
+    website_url: str,
+    website_key: str,
+    *,
+    enterprise: bool = False,
+) -> dict[str, Any] | None:
+    task_type = "ReCaptchaV2EnterpriseTaskProxyLess" if enterprise else "ReCaptchaV2TaskProxyLess"
     return solve(
         {
-            "type": "ReCaptchaV2TaskProxyLess",
+            "type": task_type,
             "websiteURL": website_url,
             "websiteKey": website_key,
         }

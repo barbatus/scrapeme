@@ -15,20 +15,57 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import ORMBase, TimestampMixin, UUIDMixin
 from app.db.types import PydanticType
 from app.pipeline.llm import ModelEnum
+from app.pipeline.usage import AIUsageStats
 
 
 class ExecutionRequest(BaseModel):
     models: list[ModelEnum] | None = None
     use_proxy: bool = False
-    use_cache: bool = True
+    use_cache: bool = False
     search: str | None = None
     search_limit: int = 3
 
 
 class ExecutionDetails(BaseModel):
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-    total_cost_usd: float | None = None
+    ai_usage: AIUsageStats | None = None
+
+
+class ChallengeType(str, enum.Enum):
+    CLOUDFLARE = "cloudflare"
+    DATADOME = "datadome"
+    PRESS_AND_HOLD = "press_and_hold"
+    RECAPTCHA_V2 = "recaptcha_v2"
+    RECAPTCHA_V2_ENTERPRISE = "recaptcha_v2_enterprise"
+    HCAPTCHA = "hcaptcha"
+
+
+class ChallengeStatus(str, enum.Enum):
+    SOLVED = "solved"
+    FAILED = "failed"
+
+
+class ChallengeProvider(str, enum.Enum):
+    CAPSOLVER = "capsolver"
+    TWOCAPTCHA = "2captcha"
+
+
+class ChallengeResultItem(BaseModel):
+    challenge_type: ChallengeType
+    status: ChallengeStatus
+    provider: ChallengeProvider | None = None
+
+
+class ScrapeItemStats(BaseModel):
+    duration_sec: float | None = None
+    proxy_used: bool = False
+    headless_used: bool = True
+    cdp_used: bool = False
+    attempts: int = 0
+    challenges: list[ChallengeResultItem] = []
+
+    @property
+    def captcha_solved(self) -> bool:
+        return any(c.status == ChallengeStatus.SOLVED for c in self.challenges)
 
 
 class ScrapeResponseItem(BaseModel):
@@ -36,10 +73,13 @@ class ScrapeResponseItem(BaseModel):
     markdown: str | None = None
     extracted: dict[str, Any] | str | None = None
     error: str | None = None
+    stats: ScrapeItemStats | None = None
 
 
 class ScrapeResult(BaseModel):
-    responses: list[ScrapeResponseItem]
+    search: list[ScrapeResponseItem] | None = None
+    scrapes: list[ScrapeResponseItem]
+    ai_usage: AIUsageStats | None = None
 
 
 class GraphType(str, enum.Enum):
@@ -65,6 +105,7 @@ class Execution(ORMBase, UUIDMixin, TimestampMixin):
     state_json: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     current_node: Mapped[str | None] = mapped_column(String(255), nullable=True)
     current_node_progress: Mapped[int] = mapped_column(Integer, default=0)
+    progress: Mapped[int] = mapped_column(Integer, default=0)
 
     urls: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     prompt: Mapped[str | None] = mapped_column(Text, nullable=True)

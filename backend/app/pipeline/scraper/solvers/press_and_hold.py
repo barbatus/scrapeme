@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from app.pipeline.scraper.helpers import PageSession
 
-from ..helpers import check_press_and_hold
+from .detectors import detect_press_and_hold
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 def solve_press_and_hold(page: PageSession, *, domain: str) -> None:
     """Attempt to solve PerimeterX press-and-hold / click-to-verify bot challenges."""
 
-    has_challenge = check_press_and_hold(page) or page.find_all("#px-captcha")
+    has_challenge = detect_press_and_hold(page) or page.find_all("#px-captcha")
     if not has_challenge:
         return
     logger.info(f"solvers.solving_press_and_hold domain={domain}")

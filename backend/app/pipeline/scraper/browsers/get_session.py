@@ -31,6 +31,7 @@ def get_session(
     use_headless: bool = False,
     use_cdp: bool = False,
     browser_state: dict[str, object] | None = None,
+    block_resources: bool = False,
 ) -> BrowserSession | CDPSession:
     """Get or reuse a cached Camoufox browser session, or a CDP session."""
     global _cached_session, _cached_headless
@@ -66,6 +67,7 @@ def get_session(
         proxy_auth=proxy_auth,
         use_headless=use_headless,
         browser_state=browser_state,
+        block_resources=block_resources,
     )
 
     if not browser_state:

@@ -16,9 +16,17 @@ class ScraperException(Exception):
 
 
 class BotDetectedException(ScraperException):
-    def __init__(self, url: str, reason: str, stats: ScrapeStats | None = None) -> None:
+    def __init__(
+        self,
+        url: str,
+        reason: str,
+        stats: ScrapeStats | None = None,
+        *,
+        escalate_to_cdp: bool = False,
+    ) -> None:
         super().__init__(f"Bot detected on {url}: {reason}")
         self.stats = stats
+        self.escalate_to_cdp = escalate_to_cdp
 
 
 class CaptchaSolveException(ScraperException):

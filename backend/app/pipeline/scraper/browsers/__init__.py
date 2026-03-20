@@ -12,15 +12,13 @@ if TYPE_CHECKING:
 
 ALLOWED_SCRIPT_HOSTS: set[str] = {
     "captcha-delivery.com",
-    "ct.captcha-delivery.com",
-    "geo.captcha-delivery.com",
-    "challenges.cloudflare.com",
-    "www.google.com",
-    "www.gstatic.com",
-    "consent.google.com",
-    "www.perimeterx.com",
-    "client.perimeterx.net",
-    "captcha.px-cdn.net",
+    "cloudflare.com",
+    "google.com",
+    "gstatic.com",
+    "bing.com",
+    "perimeterx.com",
+    "perimeterx.net",
+    "px-cdn.net",
 }
 
 BLOCKED_RESOURCE_TYPES: set[str] = {"media", "font", "stylesheet"}

@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.db.models import ScrapeResult
+from app.db.models import ExecutionStatus
 from app.pipeline.llm import ModelEnum
 
 
@@ -33,15 +33,34 @@ class ScrapeRequest(BaseModel):
 
 class ScrapeResponse(BaseModel):
     execution_id: str
-    data: ScrapeResult | None = None
+    data: ScrapeResultResponse | None = None
     error: str | None = None
+
+
+class ScrapeItemStatsResponse(BaseModel):
+    duration_sec: float | None = None
+    proxy_used: bool = False
+    cdp_used: bool = False
+    captcha_solved: bool = False
+
+
+class ScrapeResponseItemResponse(BaseModel):
+    url: str
+    markdown: str | None = None
+    extracted: dict[str, Any] | str | None = None
+    error: str | None = None
+    stats: ScrapeItemStatsResponse | None = None
+
+
+class ScrapeResultResponse(BaseModel):
+    search: list[ScrapeResponseItemResponse] | None = None
+    scrapes: list[ScrapeResponseItemResponse]
 
 
 class ExecutionStatusResponse(BaseModel):
     execution_id: str
-    status: str
-    current_node: str | None = None
-    current_node_progress: int = 0
-    result: ScrapeResult | None = None
+    status: ExecutionStatus
+    progress: int = 0
+    result: ScrapeResultResponse | None = None
     error: str | None = None
     elapsed_secs: float | None = None

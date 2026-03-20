@@ -11,18 +11,9 @@ if TYPE_CHECKING:
     from app.pipeline.scraper.helpers import PageSession
 
 from .capsolver_client import solve_hcaptcha, solve_recaptcha_v2
+from .detectors import detect_captcha
 
 logger = logging.getLogger(__name__)
-
-
-def _detect_captcha_type(page: PageSession) -> str | None:
-    """Detect reCAPTCHA v2 or hCaptcha on the page."""
-    html = page.content.lower()
-    if "recaptcha" in html or "g-recaptcha" in html:
-        return "recaptcha_v2"
-    if "hcaptcha" in html or "h-captcha" in html:
-        return "hcaptcha"
-    return None
 
 
 def _extract_captcha_sitekey(page: PageSession) -> str | None:
@@ -37,10 +28,10 @@ def _extract_captcha_sitekey(page: PageSession) -> str | None:
     return None
 
 
-def solve_captcha(page: PageSession, url: str) -> bool:
+def _solve_captcha_challenge(page: PageSession, url: str) -> bool:
     """Solve a reCAPTCHA v2 or hCaptcha challenge using CapSolver."""
     sitekey = _extract_captcha_sitekey(page)
-    captcha_type = _detect_captcha_type(page)
+    captcha_type = detect_captcha(page)
 
     if not sitekey or not captcha_type:
         logger.warning(f"captcha.unknown type/sitekey for {url}")
@@ -48,8 +39,9 @@ def solve_captcha(page: PageSession, url: str) -> bool:
 
     logger.info(f"captcha.solving {captcha_type} for {url}")
 
-    if captcha_type == "recaptcha_v2":
-        solution = solve_recaptcha_v2(url, sitekey)
+    if captcha_type in ("recaptcha_v2", "recaptcha_v2_enterprise"):
+        enterprise = captcha_type == "recaptcha_v2_enterprise"
+        solution = solve_recaptcha_v2(url, sitekey, enterprise=enterprise)
     elif captcha_type == "hcaptcha":
         solution = solve_hcaptcha(url, sitekey)
     else:
@@ -58,14 +50,25 @@ def solve_captcha(page: PageSession, url: str) -> bool:
 
     if solution and "gRecaptchaResponse" in solution:
         token = solution["gRecaptchaResponse"]
-        page.evaluate(f"""
-            document.querySelector('#g-recaptcha-response').value = '{token}';
-            document.querySelector('[name="h-captcha-response"]') &&
-                (document.querySelector('[name="h-captcha-response"]').value = '{token}');
-            document.querySelector('form')?.submit();
-        """)
+        try:
+            page.evaluate(f"""
+                const resp = document.querySelector('#g-recaptcha-response');
+                if (resp) resp.value = '{token}';
+                const hResp = document.querySelector('[name="h-captcha-response"]');
+                if (hResp) hResp.value = '{token}';
+                document.querySelector('form')?.submit();
+            """)
+        except Exception as e:
+            logger.warning(f"captcha.submit_failed for {url}: {e}")
+            return False
         time.sleep(3)
         logger.info(f"captcha.solved for {url}")
         return True
 
     return False
+
+
+def solve_captcha(page: PageSession, url: str) -> bool:
+    if not detect_captcha(page):
+        return False
+    return _solve_captcha_challenge(page, url)

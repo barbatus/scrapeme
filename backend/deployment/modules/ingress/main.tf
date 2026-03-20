@@ -21,7 +21,10 @@ resource "kubernetes_ingress_v1" "api" {
     name      = "scrapeme-api-ingress"
     namespace = var.namespace
     annotations = {
-      "nginx.ingress.kubernetes.io/proxy-body-size" = "10m"
+      "nginx.ingress.kubernetes.io/proxy-body-size"    = "10m"
+      "nginx.ingress.kubernetes.io/proxy-read-timeout"  = "3600"
+      "nginx.ingress.kubernetes.io/proxy-send-timeout"  = "3600"
+      "nginx.ingress.kubernetes.io/proxy-connect-timeout" = "60"
     }
   }
 

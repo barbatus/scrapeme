@@ -21,7 +21,7 @@ CF_CHALLENGE_RE: re.Pattern[str] = re.compile(
 )
 
 
-def _is_cloudflare_challenge(page: PageSession) -> bool:
+def is_cloudflare_challenge(page: PageSession) -> bool:
     """Detect whether the current page is a Cloudflare challenge/interstitial."""
     html = page.content
     return bool(CF_CHALLENGE_RE.search(html[:3000]))
@@ -81,7 +81,7 @@ def solve_cloudflare_challenge(page: PageSession, *, domain: str) -> None:
     Tries Turnstile first (widget with sitekey), then falls back to
     the AntiCloudflare challenge solver (JS interstitial).
     """
-    if not _is_cloudflare_challenge(page):
+    if not is_cloudflare_challenge(page):
         return
 
     logger.info(f"cloudflare_solver.detected domain={domain}")

@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 
 from app.db import close_sync_session, get_sync_session
-from app.db.models import Execution, ExecutionRequest, ExecutionStatus, GraphType
+from app.db.models import Execution, ExecutionDetails, ExecutionRequest, ExecutionStatus, GraphType, ScrapeResult
 from app.pipeline.llm import ModelEnum
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ class GraphExecutionService:
         schema_json: dict[str, object] | None = None,
         models: list[ModelEnum] | None = None,
         use_proxy: bool = False,
-        use_cache: bool = True,
+        use_cache: bool = False,
         search: str | None = None,
         search_limit: int = 3,
     ) -> UUID:
@@ -65,6 +65,7 @@ class GraphExecutionService:
         *,
         current_node: str,
         current_node_progress: int,
+        progress: int = 0,
     ) -> None:
         """Persist graph state between ticks."""
         session = get_sync_session()
@@ -76,6 +77,7 @@ class GraphExecutionService:
                     state_json=state_json,
                     current_node=current_node,
                     current_node_progress=current_node_progress,
+                    progress=progress,
                 )
             )
             session.commit()
@@ -145,7 +147,8 @@ class GraphExecutionService:
         self,
         execution_id: str,
         *,
-        result: dict[str, object] | None = None,
+        result: ScrapeResult | None = None,
+        details: ExecutionDetails | None = None,
         elapsed_secs: float | None = None,
     ) -> None:
         """Mark execution as completed."""
@@ -158,6 +161,7 @@ class GraphExecutionService:
                     status=ExecutionStatus.COMPLETED,
                     ended_at=datetime.now(UTC),
                     result=result,
+                    details=details,
                     elapsed_secs=elapsed_secs,
                     current_node="End",
                     current_node_progress=100,

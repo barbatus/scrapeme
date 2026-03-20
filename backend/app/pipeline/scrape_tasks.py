@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import asdict
 
 from celery import shared_task
 from pydantic import BaseModel
 
+from app.db.models.execution import ChallengeResultItem
 from app.metrics import observe_scrape
 from app.pipeline.scraper.scrapers import ScraperConfig, parse_domain, scrape_md
 from app.services.domain_state import DomainState, domain_state_service
@@ -14,12 +16,16 @@ from app.services.domain_state import DomainState, domain_state_service
 logger = logging.getLogger(__name__)
 
 
-class ScrapePageResult(BaseModel):
+class BrowserScrapeResult(BaseModel):
     url: str
     markdown: str
+    html: str = ""
     duration_sec: float
     proxy_used: bool
+    headless_used: bool = True
+    cdp_used: bool = False
     attempts: int
+    challenges: list[ChallengeResultItem] = []
 
 
 @shared_task(
@@ -36,6 +42,8 @@ def scrape_page(
     url: str,
     use_proxy: bool = False,
     use_headless: bool = True,
+    max_retry: int = 3,
+    skip_cdp: bool = False,
 ) -> dict[str, str | float | bool | int]:
     domain = parse_domain(url)
 
@@ -44,7 +52,7 @@ def scrape_page(
     if domain_state:
         use_proxy = use_proxy or domain_state.proxy_used
         use_headless = domain_state.headless_used
-        use_cdp = domain_state.cdp_used and not domain_state.browser_state
+        use_cdp = not skip_cdp and (domain_state.cdp_used and not domain_state.browser_state)
         browser_state = domain_state.browser_state
         logger.info(
             f"Scraping {url} (from domain state: proxy={use_proxy}, headless={use_headless}, cdp={use_cdp})",
@@ -56,9 +64,11 @@ def scrape_page(
 
     config = ScraperConfig(
         url=url,
+        max_retry=max_retry,
         use_proxy=use_proxy,
         use_headless=use_headless,
         use_cdp=use_cdp,
+        skip_cdp=skip_cdp,
         browser_state=browser_state,
     )
     result = scrape_md(config=config)
@@ -74,10 +84,14 @@ def scrape_page(
     )
     domain_state_service.save(domain, new_state)
 
-    return {
-        "url": result.url,
-        "markdown": result.markdown,
-        "duration_sec": result.stats.duration_sec,
-        "proxy_used": result.stats.proxy_used,
-        "attempts": result.stats.attempts,
-    }
+    return BrowserScrapeResult(
+        url=result.url,
+        markdown=result.markdown,
+        html=result.html,
+        duration_sec=result.stats.duration_sec,
+        proxy_used=result.stats.proxy_used,
+        headless_used=result.stats.headless_used,
+        cdp_used=result.stats.cdp_used,
+        attempts=result.stats.attempts,
+        challenges=[ChallengeResultItem.model_validate(asdict(c)) for c in result.stats.challenges],
+    ).model_dump()

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from dataclasses import dataclass
+from enum import Enum
 from textwrap import dedent
 from time import monotonic
-from typing import Any
+from typing import Any, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
 from pydantic_ai import Agent
 
 from app.metrics import observe_llm_request
@@ -96,6 +98,72 @@ def compute_extraction_batches(
     return batches
 
 
+_PRIMITIVE_MAP: dict[str, type] = {
+    "string": str,
+    "number": float,
+    "integer": int,
+    "boolean": bool,
+}
+
+
+def _json_schema_to_type(prop: dict[str, Any], name_hint: str = "Nested") -> type:
+    """Recursively convert a JSON Schema property to a Python type."""
+    json_type = prop.get("type", "string")
+
+    if "enum" in prop:
+        members = {str(v): v for v in prop["enum"]}
+        return cast(type, Enum(f"{name_hint}Enum", members))
+
+    if json_type in _PRIMITIVE_MAP:
+        return _PRIMITIVE_MAP[json_type]
+
+    if json_type == "array":
+        items = prop.get("items", {})
+        item_type = _json_schema_to_type(items, f"{name_hint}Item")
+        return list[item_type]  # type: ignore[valid-type]
+
+    if json_type == "object" and "properties" in prop:
+        return _json_schema_to_model(prop, name_hint)
+
+    return Any
+
+
+def _json_schema_to_model(schema: dict[str, Any], name: str = "DynamicModel") -> type[BaseModel]:
+    """Convert a JSON Schema object definition to a pydantic model."""
+
+    fields: dict[str, Any] = {}
+    required = set(schema.get("required", []))
+
+    for field_name, prop in schema.get("properties", {}).items():
+        field_type = _json_schema_to_type(prop, field_name.title().replace("_", ""))
+        desc = prop.get("description", "")
+        if field_name in required:
+            fields[field_name] = (field_type, Field(description=desc))
+        else:
+            fields[field_name] = (field_type | None, Field(None, description=desc))
+
+    return create_model(f"{name}_{uuid.uuid4()}", **fields)
+
+
+def build_output_type(schema: dict[str, Any] | None) -> type[BaseModel]:
+    """Dynamically build a typed output model from the user's JSON schema."""
+    if schema and schema.get("properties"):
+        TypedResult = _json_schema_to_model(schema, "ExtractResult")
+
+        class TypedPageExtraction(BaseModel):
+            result: TypedResult | None = Field(  # type: ignore[valid-type]
+                description="Extracted data for this page, null if not found",
+            )
+
+        class TypedBatchOutput(BaseModel):
+            pages: list[TypedPageExtraction] = Field(
+                description="List of per-page extraction results, one per input page",
+            )
+
+        return TypedBatchOutput
+    return BatchExtractionOutput
+
+
 async def extract_batch(
     batch: ExtractionBatch,
     prompt: str,
@@ -123,17 +191,22 @@ async def extract_batch(
         Extract from each page according to this instruction:
         {prompt}""")
 
-    agent: Agent[None, BatchExtractionOutput] = Agent(
+    output_type = build_output_type(schema)
+
+    agent: Agent[None, BaseModel] = Agent(
         model,
         system_prompt=system_prompt,
-        output_type=BatchExtractionOutput,
+        output_type=output_type,
     )
 
     start = monotonic()
     success = True
     try:
         result = await agent.run(user_message)
-        output: BatchExtractionOutput = result.output
+        raw_output = result.output
+        # Convert dynamic typed output back to PageExtraction list
+        pages_data = raw_output.model_dump()["pages"]
+        extractions = [PageExtraction(result=p["result"] if p.get("result") is not None else None) for p in pages_data]
     except Exception:
         success = False
         observe_llm_request(str(first_model), monotonic() - start, success=False)
@@ -149,4 +222,4 @@ async def extract_batch(
         model_name=str(first_model),
     )
 
-    return output.pages, usage
+    return extractions, usage

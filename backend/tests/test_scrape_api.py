@@ -24,7 +24,7 @@ async def test_scrape_e2e(client: AsyncClient):
 
     assert body["data"] is not None
 
-    responses = body["data"]["responses"]
+    responses = body["data"]["scrapes"]
     assert len(responses) == 1
 
     page = responses[0]
@@ -60,7 +60,7 @@ async def test_scrape_e2e_with_extraction(client: AsyncClient):
     assert resp.status_code == 200, resp.text
     body = resp.json()
 
-    page = body["data"]["responses"][0]
+    page = body["data"]["scrapes"][0]
     assert page["markdown"] is not None
 
     extracted = page["extracted"]
@@ -95,7 +95,7 @@ async def test_scrape_async_poll(client: AsyncClient):
 
         if status_body["status"] == "completed":
             assert status_body["result"] is not None
-            responses = status_body["result"]["responses"]
+            responses = status_body["result"]["scrapes"]
             assert len(responses) == 1
             assert responses[0]["url"] == TARGET_URL
             assert responses[0]["markdown"] is not None

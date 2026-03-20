@@ -4,6 +4,7 @@ from app.db.models.execution import (
     ExecutionRequest,
     ExecutionStatus,
     GraphType,
+    ScrapeItemStats,
     ScrapeResponseItem,
     ScrapeResult,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "ExecutionRequest",
     "ExecutionStatus",
     "GraphType",
+    "ScrapeItemStats",
     "ScrapeResponseItem",
     "ScrapeResult",
 ]

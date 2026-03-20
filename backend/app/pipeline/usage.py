@@ -25,7 +25,7 @@ class ModelUsage(BaseModel):
         return self.input_tokens + self.output_tokens
 
 
-class UsageStats(BaseModel):
+class AIUsageStats(BaseModel):
     """Accumulated LLM token usage across tasks in a graph run, broken down by model."""
 
     by_model: dict[str, ModelUsage] = Field(default_factory=dict)

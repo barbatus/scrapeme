@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic
@@ -15,18 +16,11 @@ from markdownify import markdownify as md
 from app.pipeline.scraper.browsers.cdp_session import CDPSession
 from app.pipeline.scraper.browsers.get_session import close_cached_session, get_session
 from app.pipeline.scraper.exceptions import BotDetectedException
-from app.pipeline.scraper.helpers import (
-    ScrapeStats,
-    accept_all_cookies,
-    check_bot_is_detected,
-    check_captcha,
-    check_press_and_hold,
-)
+from app.pipeline.scraper.helpers import ScrapeStats
 from app.pipeline.scraper.solvers import (
-    solve_captcha,
-    solve_cloudflare_challenge,
-    solve_datadome_challenge,
-    solve_press_and_hold,
+    accept_all_cookies,
+    detect_bot,
+    solve_challenges,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,6 +38,7 @@ class ScrapeResult:
 class ScrapeResultBrowser:
     url: str
     markdown: str
+    html: str
     stats: ScrapeStats
     browser_state: dict[str, object] | None = None
 
@@ -94,7 +89,12 @@ def scrape_md(
             browser_state=config.browser_state,
         )
 
-        page.goto(config.url, wait_until="networkidle")
+        if config.use_cdp:
+            page.goto(config.url, wait_until="domcontentloaded")
+            time.sleep(8)
+        else:
+            page.goto(config.url, wait_until="networkidle")
+
         url: str = page.evaluate("window.location.href;")
 
         if on_heartbeat:
@@ -109,9 +109,7 @@ def scrape_md(
             on_heartbeat()
 
         # Handle bot protection
-        solve_cloudflare_challenge(page, domain=domain)
-        solve_datadome_challenge(page, domain=domain)
-        solve_press_and_hold(page, domain=domain)
+        challenges = solve_challenges(page, url=url, domain=domain)
 
         html = page.content
         markdown = html_to_markdown(html)
@@ -121,23 +119,20 @@ def scrape_md(
             duration_sec=duration,
             proxy_used=config.use_proxy,
             attempts=retry_attempt,
+            challenges=challenges,
         )
 
         if len(markdown) < 100:
             raise BotDetectedException(config.url, "No markdown found", stats)
 
-        if bot_detected := check_bot_is_detected(page):
-            raise BotDetectedException(config.url, f"Bot detected on page: {bot_detected}", stats)
-
-        if check_press_and_hold(page):
-            raise BotDetectedException(config.url, "Press and hold detected on page", stats)
-
-        if check_captcha(page):
-            solved = solve_captcha(page, url)
-            if not solved:
-                raise BotDetectedException(config.url, "Captcha detected but unsolved", stats)
-            html = page.content
-            markdown = html_to_markdown(html)
+        blocked = detect_bot(page)
+        if detect_bot(page):
+            raise BotDetectedException(
+                config.url,
+                f"Bot detected: {blocked}",
+                stats,
+                escalate_to_cdp=True,
+            )
 
         browser_state: dict[str, object] | None = _get_storage_state(page)
 
@@ -146,12 +141,14 @@ def scrape_md(
         return ScrapeResultBrowser(
             url=url,
             markdown=markdown,
+            html=html,
             stats=ScrapeStats(
                 duration_sec=duration,
                 proxy_used=config.use_proxy,
                 attempts=retry_attempt,
                 headless_used=config.use_headless,
                 cdp_used=config.use_cdp,
+                challenges=challenges,
             ),
             browser_state=browser_state,
         )
@@ -173,8 +170,11 @@ def scrape_md(
         use_proxy = is_bot_detected
         # If headless failed, fall back to virtual display (harder to detect)
         use_headless = False if config.use_headless else config.use_headless
-        # Escalate to CDP after retry 3 if bot detection persists with proxy
-        use_cdp = config.use_cdp or (retry_attempt >= 3 and config.use_proxy and is_bot_detected)
+        # Escalate to CDP immediately if captcha failed, or after max retry
+        force_cdp = e.escalate_to_cdp if isinstance(e, BotDetectedException) else False
+        use_cdp = not config.skip_cdp and (
+            config.use_cdp or force_cdp or (retry_attempt >= config.max_retry and config.use_proxy and is_bot_detected)
+        )
 
         new_config = config.copy_with(use_proxy=use_proxy, use_headless=use_headless, use_cdp=use_cdp)
         logger.warning(
@@ -254,6 +254,7 @@ class ScraperConfig:
     use_proxy: bool = False
     use_headless: bool = False
     use_cdp: bool = False
+    skip_cdp: bool = False
     timeout: int = 30
     browser_state: dict[str, object] | None = None  # Playwright storage_state
 
@@ -265,6 +266,7 @@ class ScraperConfig:
         use_proxy: bool | None = None,
         use_headless: bool | None = None,
         use_cdp: bool | None = None,
+        skip_cdp: bool | None = None,
         timeout: int | None = None,
     ) -> ScraperConfig:
         return ScraperConfig(
@@ -273,6 +275,7 @@ class ScraperConfig:
             use_proxy=use_proxy if use_proxy is not None else self.use_proxy,
             use_headless=use_headless if use_headless is not None else self.use_headless,
             use_cdp=use_cdp if use_cdp is not None else self.use_cdp,
+            skip_cdp=skip_cdp if skip_cdp is not None else self.skip_cdp,
             timeout=timeout if timeout is not None else self.timeout,
             browser_state=self.browser_state,
         )

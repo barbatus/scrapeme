@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncGenerator, Generator
-from typing import Any
 from unittest.mock import patch
 
 import nest_asyncio
@@ -77,12 +76,12 @@ def _celery_eager():
 
 @pytest.fixture(autouse=True)
 def _bypass_pubsub():
-    async def _wait_for_result(execution_id: str) -> dict[str, Any]:
-        from app.services.execution_service import get_execution
+    async def _wait_for_result(execution_id: str):
+        from app.services.execution_service import BrokerResult, get_execution
 
         execution = get_execution(execution_id)
         if execution and execution.result:
-            return execution.result.model_dump(mode="json")
+            return BrokerResult(result=execution.result)
         raise RuntimeError(f"Execution {execution_id} has no result (status={getattr(execution, 'status', None)})")
 
     with (

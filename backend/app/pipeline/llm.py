@@ -23,6 +23,7 @@ class ModelEnum(str, enum.Enum):
     GEMINI_3_PRO = "google/gemini-3.0-pro"
     DEEPSEEK_V3 = "deepseek/deepseek-chat-v3-0324"
     LLAMA_4_MAVERICK = "meta-llama/llama-4-maverick"
+    GPT_5_MINI = "openai/gpt-5-mini"
 
     @classmethod
     def values(cls) -> list[str]:
@@ -32,19 +33,21 @@ class ModelEnum(str, enum.Enum):
 DEFAULT_MODEL = ModelEnum.GPT_5_2
 
 MODEL_MAX_TOKENS: dict[ModelEnum, int] = {
-    ModelEnum.GPT_5_2: 128_000,
-    ModelEnum.CLAUDE_OPUS: 200_000,
+    ModelEnum.GPT_5_2: 400_000,
+    ModelEnum.CLAUDE_OPUS: 1_000_000,
     ModelEnum.GEMINI_3_PRO: 1_000_000,
-    ModelEnum.DEEPSEEK_V3: 128_000,
-    ModelEnum.LLAMA_4_MAVERICK: 128_000,
+    ModelEnum.DEEPSEEK_V3: 160_000,
+    ModelEnum.LLAMA_4_MAVERICK: 1_000_000,
+    ModelEnum.GPT_5_MINI: 400_000,
 }
 
 MODEL_MAX_OUTPUT_TOKENS: dict[ModelEnum, int] = {
-    ModelEnum.GPT_5_2: 32_000,
-    ModelEnum.CLAUDE_OPUS: 32_000,
-    ModelEnum.GEMINI_3_PRO: 65_000,
+    ModelEnum.GPT_5_2: 100_000,
+    ModelEnum.CLAUDE_OPUS: 100_000,
+    ModelEnum.GEMINI_3_PRO: 60_000,
     ModelEnum.DEEPSEEK_V3: 16_000,
     ModelEnum.LLAMA_4_MAVERICK: 16_000,
+    ModelEnum.GPT_5_MINI: 100_000,
 }
 
 

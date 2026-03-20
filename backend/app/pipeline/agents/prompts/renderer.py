@@ -13,7 +13,7 @@ def _env() -> Environment:
     return Environment(
         loader=FileSystemLoader(str(TEMPLATES_DIR)),
         undefined=StrictUndefined,
-        autoescape=True,
+        autoescape=False,
         trim_blocks=True,
         lstrip_blocks=True,
     )

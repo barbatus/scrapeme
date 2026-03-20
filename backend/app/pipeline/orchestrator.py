@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from pydantic_graph import End, Graph
 from pydantic_graph.nodes import BaseNode
 
-from app.db.models import ExecutionStatus, GraphType
+from app.db.models import ExecutionDetails, ExecutionStatus, GraphType, ScrapeResult
 from app.pipeline.graphs.scrape_graph import (
     RouteNode,
     ScrapeOutput,
@@ -69,7 +69,7 @@ def create_execution(
     schema_json: dict[str, object] | None = None,
     models: list[ModelEnum] | None = None,
     use_proxy: bool = False,
-    use_cache: bool = True,
+    use_cache: bool = False,
     search: str | None = None,
     search_limit: int = 3,
 ) -> str:
@@ -157,27 +157,33 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
 
         if isinstance(node_or_end, End):
             end_data: ScrapeOutput = node_or_end.data
-            result = end_data.model_dump()
 
             graph_execution_service.save_state(
                 execution_id,
                 state.model_dump(mode="json"),
                 current_node="End",
                 current_node_progress=100,
+                progress=100,
             )
 
             started_at = graph_execution_service.get_started_at(execution_id)
+            elapsed = time.time() - started_at.timestamp() if started_at else None
+            elapsed_secs = round(elapsed, 2) if elapsed is not None else None
 
-            elapsed = time.time() - started_at.timestamp() if started_at else 0.0
+            result = ScrapeResult(
+                search=end_data.search,
+                scrapes=end_data.scrapes,
+            )
 
             graph_execution_service.complete(
                 execution_id,
                 result=result,
-                elapsed_secs=round(elapsed, 2),
+                details=ExecutionDetails(ai_usage=end_data.ai_usage),
+                elapsed_secs=elapsed_secs,
             )
 
-            publish_result(execution_id, result)
-            logger.info(f"Execution {execution_id} completed in {elapsed:.1f}s")
+            publish_result(execution_id, result, elapsed_secs=elapsed_secs)
+            logger.info(f"Execution {execution_id} completed in {elapsed or 0:.1f}s")
             return {"execution_id": execution_id, "done": True}
 
         next_node_name = type(node_or_end).__name__
@@ -185,7 +191,8 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
             execution_id,
             state.model_dump(mode="json"),
             current_node=next_node_name,
-            current_node_progress=getattr(state, "current_node_progress", 0),
+            current_node_progress=state.current_node_progress,
+            progress=state.progress,
         )
 
         tick_graph.apply_async(

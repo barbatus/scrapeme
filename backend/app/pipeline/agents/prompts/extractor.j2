@@ -10,7 +10,8 @@ Each page's extraction result must conform to this schema:
 {% endif %}
 
 Return one extraction per input page, in the order they appear.
-Every extraction MUST include the "url" field with the exact URL from the page header.
+Put the extracted data inside the "result" field of each page extraction.
+The "result" object must contain the fields from the schema above.
 
 Be accurate and extract only what is asked for. Do not invent or fabricate information.
 If the requested information is not found in a page, set that page's result to null.

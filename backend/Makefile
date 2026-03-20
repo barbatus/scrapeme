@@ -1,6 +1,7 @@
 .PHONY: install api worker-scrape worker-agent workers migrate migration-generate lint typecheck test \
        docker-up docker-down docker-build deploy-hetzner update-ip-hetzner terraform-plan terraform-apply \
-       connect-staging-db connect-prod-db stop-workers-hetzner start-workers-hetzner watch-logs-hetzner
+       connect-staging-db connect-prod-db stop-workers-hetzner start-workers-hetzner watch-logs-hetzner \
+       run-scrape-staging run-search-staging
 
 install:
 	poetry install --no-root
@@ -95,7 +96,13 @@ kill-tasks-hetzner:
 run-scrape-staging:
 	@curl -s --max-time 120 -X POST "http://scrapeme-staging-api.46.225.45.157.sslip.io/api/v2/scrape" \
 		-H "Content-Type: application/json" \
-		-d '{"urls": ["https://books.toscrape.com/"], "models": ["deepseek/deepseek-chat-v3-0324"], "prompt": "Extract all book titles from the page", "schema": {"type": "object", "properties": {"books": {"type": "array", "items": {"type": "string"}, "description": "List of book titles"}}, "required": ["books"]}}' | python -m json.tool
+		-d '{"urls": ["https://www.youtube.com/watch?v=DHXCeRN2e2A"], "models": ["openai/gpt-5-mini"], "prompt": "Extract video title", "schema": {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}}' | python -m json.tool
+
+run-search-staging:
+	@curl -s --max-time 600 -X POST "http://scrapeme-staging-api.46.225.45.157.sslip.io/api/v2/scrape" \
+		-H "Content-Type: application/json" \
+		-d '{"search": "weather in Warsaw today", "search_limit": 2, "models": ["openai/gpt-5-mini"], "prompt": "Extract weather details", "schema": {"type": "object", "properties": {"temperature": {"type": "string"}, "conditions": {"type": "string"}, "humidity": {"type": "string"}}, "required": ["temperature", "conditions"]}}' \
+		| python -m json.tool
 
 purge-queues-hetzner:
 	@NS=$$([ "$(DEPLOY_ENV)" = "production" ] && echo "$(NAMESPACE_PROD)" || echo "$(NAMESPACE_STAGING)"); \
