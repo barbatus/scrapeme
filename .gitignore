@@ -1,1 +1,3 @@
 .claude/settings.json
+backend/deployment/environments/hetzner/.terraform.lock.hcl
+backend/deployment/environments/hetzner/.terraform.tfstate.lock.info

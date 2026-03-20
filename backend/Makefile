@@ -93,7 +93,7 @@ kill-tasks-hetzner:
 	kubectl -n $$NS exec deploy/scrapeme-agents -- celery -A app.pipeline.worker:agents_app purge -f
 
 run-scrape-staging:
-	@curl -s -X POST "http://scrapeme-staging-api.46.225.45.157.sslip.io/api/v2/scrape" \
+	@curl -s --max-time 120 -X POST "http://scrapeme-staging-api.46.225.45.157.sslip.io/api/v2/scrape" \
 		-H "Content-Type: application/json" \
 		-d '{"urls": ["https://books.toscrape.com/"], "models": ["deepseek/deepseek-chat-v3-0324"], "prompt": "Extract all book titles from the page", "schema": {"type": "object", "properties": {"books": {"type": "array", "items": {"type": "string"}, "description": "List of book titles"}}, "required": ["books"]}}' | python -m json.tool
 

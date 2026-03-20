@@ -99,6 +99,24 @@ variable "env_prefix" {
   default = "prod"
 }
 
+variable "node_selector" {
+  type    = map(string)
+  default = {}
+  description = "Node selector for workload pods (API, agents worker, DB, RabbitMQ)"
+}
+
+variable "scraper_node_selector" {
+  type    = map(string)
+  default = {}
+  description = "Node selector for scrape worker pods"
+}
+
+variable "postgres_host_path" {
+  type        = string
+  default     = ""
+  description = "Host path for postgres data (e.g. Hetzner Volume mount). When set, uses hostPath instead of PVC."
+}
+
 # Namespace
 module "namespace" {
   source = "../namespace"
@@ -148,6 +166,7 @@ resource "kubernetes_config_map" "pipeline_config" {
     RABBITMQ_USERNAME      = "guest"
     RABBITMQ_PASSWORD      = var.rabbitmq_password
     RABBITMQ_VHOST         = "/"
+    REDIS_HOST             = module.redis.host
     OPENROUTER_API_KEY     = var.openrouter_api_key
     CAPSOLVER_API_KEY      = var.capsolver_api_key
     PROXY_URL              = var.proxy_url
@@ -161,10 +180,12 @@ resource "kubernetes_config_map" "pipeline_config" {
 
 # PostgreSQL
 module "postgres" {
-  source      = "../postgres"
-  namespace   = module.namespace.name
-  db_name     = "scrapeme"
-  db_password = var.db_password
+  source        = "../postgres"
+  namespace     = module.namespace.name
+  db_name       = "scrapeme"
+  db_password   = var.db_password
+  node_selector = var.node_selector
+  host_path     = var.postgres_host_path
 }
 
 # RabbitMQ
@@ -172,15 +193,25 @@ module "rabbitmq" {
   source            = "../rabbitmq"
   namespace         = module.namespace.name
   rabbitmq_password = var.rabbitmq_password
+  node_selector     = var.node_selector
+}
+
+# Redis
+module "redis" {
+  source        = "../redis"
+  namespace     = module.namespace.name
+  node_selector = var.node_selector
 }
 
 # API
 module "api" {
-  source            = "../api"
-  namespace         = module.namespace.name
-  image             = var.image
-  config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
-  image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
+  source             = "../api"
+  namespace          = module.namespace.name
+  image              = var.image
+  config_map_name    = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret  = kubernetes_secret.ghcr.metadata[0].name
+  node_selector      = var.node_selector
+  install_monitoring = var.install_monitoring
 }
 
 # Agent Worker
@@ -200,6 +231,7 @@ module "agents_worker" {
   cpu_limit         = "1"
   memory_request    = "1Gi"
   memory_limit      = "3.5Gi"
+  node_selector     = var.node_selector
 }
 
 # Scrape Worker
@@ -219,6 +251,7 @@ module "scrape_worker" {
   cpu_limit         = "2.5"
   memory_request    = "2Gi"
   memory_limit      = "4Gi"
+  node_selector     = var.scraper_node_selector
 }
 
 # KEDA
@@ -242,14 +275,16 @@ module "monitoring_stack" {
 module "monitoring" {
   source            = "../monitoring"
   namespace         = module.namespace.name
+  install           = var.install_monitoring
   rabbitmq_host     = module.rabbitmq.host
   rabbitmq_password = var.rabbitmq_password
 }
 
 # Ingress
 module "ingress" {
-  source     = "../ingress"
-  namespace  = module.namespace.name
-  lb_ip      = var.lb_ip
-  env_prefix = var.env_prefix
+  source             = "../ingress"
+  namespace          = module.namespace.name
+  lb_ip              = var.lb_ip
+  env_prefix         = var.env_prefix
+  install_monitoring = var.install_monitoring
 }

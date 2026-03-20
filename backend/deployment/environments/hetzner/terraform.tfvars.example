@@ -1,12 +1,32 @@
-hcloud_token         = ""
-image                = "ghcr.io/YOUR_USERNAME/scrapeme:latest"
-ghcr_username        = ""
-ghcr_token           = ""
-db_password          = ""
-staging_db_password  = ""
-rabbitmq_password    = ""
+# Hetzner Cloud API token (shared with zysk)
+hcloud_token = ""
+
+# SSH key for server access
+ssh_private_key_path = "~/.ssh/hetzner"
+
+# Existing zysk K3s cluster
+kubeconfig_path = ""
+k3s_token       = ""  # ssh root@<zysk-master> 'cat /var/lib/rancher/k3s/server/node-token'
+
+# Container image on GHCR
+image         = "ghcr.io/YOUR_USERNAME/scrapeme:latest"
+ghcr_username = ""
+ghcr_token    = ""
+
+# Database passwords
+db_password         = ""
+staging_db_password = ""
+
+# RabbitMQ passwords
+rabbitmq_password         = ""
 staging_rabbitmq_password = ""
-openrouter_api_key   = ""
-capsolver_api_key    = ""
-grafana_password     = "admin"
-allowed_ips          = ["YOUR_IP/32"]
+
+# API keys
+openrouter_api_key = ""
+capsolver_api_key  = ""
+
+# Proxy (optional)
+# proxy_url      = ""
+# proxy_username = ""
+# proxy_pwd      = ""
+# cdp_url        = ""

@@ -11,6 +11,11 @@ variable "env_prefix" {
   default = "prod"
 }
 
+variable "install_monitoring" {
+  type    = bool
+  default = false
+}
+
 resource "kubernetes_ingress_v1" "api" {
   metadata {
     name      = "scrapeme-api-ingress"
@@ -46,6 +51,8 @@ resource "kubernetes_ingress_v1" "api" {
 }
 
 resource "kubernetes_ingress_v1" "grafana" {
+  count = var.install_monitoring ? 1 : 0
+
   metadata {
     name      = "scrapeme-grafana-ingress"
     namespace = var.namespace

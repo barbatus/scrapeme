@@ -2,6 +2,11 @@ variable "namespace" {
   type = string
 }
 
+variable "install" {
+  type    = bool
+  default = false
+}
+
 variable "rabbitmq_host" {
   type = string
 }
@@ -14,6 +19,7 @@ variable "rabbitmq_password" {
 
 # RabbitMQ Exporter
 resource "kubernetes_deployment" "rabbitmq_exporter" {
+  count = var.install ? 1 : 0
   metadata {
     name      = "rabbitmq-exporter"
     namespace = var.namespace
@@ -79,6 +85,7 @@ resource "kubernetes_deployment" "rabbitmq_exporter" {
 }
 
 resource "kubernetes_service" "rabbitmq_exporter" {
+  count = var.install ? 1 : 0
   metadata {
     name      = "rabbitmq-exporter"
     namespace = var.namespace
@@ -99,6 +106,7 @@ resource "kubernetes_service" "rabbitmq_exporter" {
 }
 
 resource "kubernetes_manifest" "rabbitmq_exporter_service_monitor" {
+  count = var.install ? 1 : 0
   manifest = {
     apiVersion = "monitoring.coreos.com/v1"
     kind       = "ServiceMonitor"

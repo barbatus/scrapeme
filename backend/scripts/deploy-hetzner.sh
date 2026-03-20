@@ -4,8 +4,7 @@ set -euo pipefail
 ENVIRONMENT="${1:-staging}"
 TF_DIR="deployment/environments/hetzner"
 GHCR_USER="${GHCR_USER:?GHCR_USER env var required}"
-IMAGE_TAG="$(git rev-parse --short HEAD 2>/dev/null || date +%s)"
-IMAGE="ghcr.io/${GHCR_USER}/scrapeme:${IMAGE_TAG}"
+IMAGE="ghcr.io/${GHCR_USER}/scrapeme:latest"
 
 echo "=== Deploying ScrapeMe to Hetzner (${ENVIRONMENT}) ==="
 echo "Image: ${IMAGE}"
@@ -21,22 +20,20 @@ else
   NAMESPACE="scrapeme-staging"
 fi
 
-export KUBECONFIG="${TF_DIR}/kubeconfig.yaml"
+KUBECONFIG_PATH="$(cd "${TF_DIR}" && grep kubeconfig_path terraform.tfvars 2>/dev/null | sed 's/.*= *"\(.*\)"/\1/')"
+export KUBECONFIG="${KUBECONFIG_PATH}"
 
-# Restart API for migrations
-echo "--- Running migrations ---"
-kubectl -n "${NAMESPACE}" set image deployment/scrapeme-api api="${IMAGE}"
+# Restart API and run migrations
+echo "--- Restarting API ---"
+kubectl -n "${NAMESPACE}" rollout restart deployment/scrapeme-api
 kubectl -n "${NAMESPACE}" rollout status deployment/scrapeme-api --timeout=180s
 
-API_POD=$(kubectl -n "${NAMESPACE}" get pods -l app=scrapeme-api -o jsonpath='{.items[0].metadata.name}')
-kubectl -n "${NAMESPACE}" exec "${API_POD}" -- alembic upgrade head
+echo "--- Running migrations ---"
+kubectl -n "${NAMESPACE}" exec deploy/scrapeme-api -- alembic upgrade head
 
-# Update workers
-echo "--- Updating workers ---"
-kubectl -n "${NAMESPACE}" set image deployment/scrapeme-agents agents="${IMAGE}"
-kubectl -n "${NAMESPACE}" set image deployment/scrapeme-scrape scrape="${IMAGE}"
-
-# Wait for rollouts
+# Restart workers
+echo "--- Restarting workers ---"
+kubectl -n "${NAMESPACE}" rollout restart deployment/scrapeme-agents deployment/scrapeme-scrape
 kubectl -n "${NAMESPACE}" rollout status deployment/scrapeme-agents --timeout=180s
 kubectl -n "${NAMESPACE}" rollout status deployment/scrapeme-scrape --timeout=180s
 

@@ -19,222 +19,149 @@ terraform {
   }
 }
 
+# ---------------------------------------------------------------------------
+# Providers
+# ---------------------------------------------------------------------------
+
 provider "hcloud" {
   token = var.hcloud_token
 }
 
-# Network
-resource "hcloud_network" "vpc" {
-  name     = "scrapeme-vpc"
-  ip_range = "10.0.0.0/16"
-}
-
-resource "hcloud_network_subnet" "subnet" {
-  network_id   = hcloud_network.vpc.id
-  type         = "cloud"
-  network_zone = "eu-central"
-  ip_range     = "10.0.1.0/24"
-}
-
-# SSH Key
-resource "hcloud_ssh_key" "default" {
-  name       = "scrapeme-default"
-  public_key = file(var.ssh_public_key_path)
-}
-
-# Firewall
-resource "hcloud_firewall" "k3s" {
-  name = "scrapeme-k3s"
-
-  rule {
-    direction  = "in"
-    protocol   = "tcp"
-    port       = "22"
-    source_ips = var.allowed_ips
-  }
-
-  rule {
-    direction  = "in"
-    protocol   = "tcp"
-    port       = "6443"
-    source_ips = var.allowed_ips
-  }
-
-  rule {
-    direction  = "in"
-    protocol   = "tcp"
-    port       = "80"
-    source_ips = ["0.0.0.0/0", "::/0"]
-  }
-
-  rule {
-    direction  = "in"
-    protocol   = "tcp"
-    port       = "443"
-    source_ips = ["0.0.0.0/0", "::/0"]
-  }
-
-  rule {
-    direction  = "in"
-    protocol   = "tcp"
-    port       = "30000-32767"
-    source_ips = ["0.0.0.0/0", "::/0"]
-  }
-}
-
-# Master Node
-resource "hcloud_server" "master" {
-  name         = "scrapeme-master"
-  server_type  = var.master_server_type
-  image        = "ubuntu-24.04"
-  location     = "fsn1"
-  ssh_keys     = [hcloud_ssh_key.default.id]
-  firewall_ids = [hcloud_firewall.k3s.id]
-
-  network {
-    network_id = hcloud_network.vpc.id
-    ip         = "10.0.1.1"
-  }
-
-  depends_on = [hcloud_network_subnet.subnet]
-}
-
-# Workload Node
-resource "hcloud_server" "workload" {
-  name         = "scrapeme-workload"
-  server_type  = var.workload_server_type
-  image        = "ubuntu-24.04"
-  location     = "fsn1"
-  ssh_keys     = [hcloud_ssh_key.default.id]
-  firewall_ids = [hcloud_firewall.k3s.id]
-
-  network {
-    network_id = hcloud_network.vpc.id
-    ip         = "10.0.1.100"
-  }
-
-  depends_on = [hcloud_network_subnet.subnet]
-}
-
-# K3s Installation (master)
-resource "null_resource" "k3s_master" {
-  depends_on = [hcloud_server.master]
-
-  connection {
-    type        = "ssh"
-    host        = hcloud_server.master.ipv4_address
-    user        = "root"
-    private_key = file(var.ssh_private_key_path)
-  }
-
-  provisioner "remote-exec" {
-    inline = [
-      "curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=${var.k3s_version} sh -s - --node-ip 10.0.1.1 --flannel-iface ens10 --tls-san ${hcloud_server.master.ipv4_address}",
-      "until kubectl get nodes; do sleep 2; done"
-    ]
-  }
-}
-
-# Get K3s token
-data "external" "k3s_token" {
-  depends_on = [null_resource.k3s_master]
-
-  program = ["ssh", "-o", "StrictHostKeyChecking=no",
-    "root@${hcloud_server.master.ipv4_address}",
-    "echo '{\"token\":\"'$(cat /var/lib/rancher/k3s/server/node-token)'\"}'"]
-}
-
-# K3s Agent (workload)
-resource "null_resource" "k3s_agent_workload" {
-  depends_on = [data.external.k3s_token]
-
-  connection {
-    type        = "ssh"
-    host        = hcloud_server.workload.ipv4_address
-    user        = "root"
-    private_key = file(var.ssh_private_key_path)
-  }
-
-  provisioner "remote-exec" {
-    inline = [
-      "curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=${var.k3s_version} K3S_URL=https://10.0.1.1:6443 K3S_TOKEN=${data.external.k3s_token.result.token} sh -s - --node-ip 10.0.1.100 --flannel-iface ens10 --node-label role=workload"
-    ]
-  }
-}
-
-# Fetch kubeconfig
-resource "null_resource" "kubeconfig" {
-  depends_on = [null_resource.k3s_master]
-
-  provisioner "local-exec" {
-    command = "scp -o StrictHostKeyChecking=no root@${hcloud_server.master.ipv4_address}:/etc/rancher/k3s/k3s.yaml ./kubeconfig.yaml && sed -i '' 's/127.0.0.1/${hcloud_server.master.ipv4_address}/g' ./kubeconfig.yaml"
-  }
-}
-
 provider "kubernetes" {
-  config_path = "./kubeconfig.yaml"
+  config_path = var.kubeconfig_path
 }
 
 provider "helm" {
   kubernetes {
-    config_path = "./kubeconfig.yaml"
+    config_path = var.kubeconfig_path
   }
 }
 
-# Load Balancer
-resource "hcloud_load_balancer" "lb" {
-  name               = "scrapeme-lb"
-  load_balancer_type = "lb11"
-  location           = "fsn1"
+# ---------------------------------------------------------------------------
+# Import existing zysk network (managed by zysk2 terraform)
+# ---------------------------------------------------------------------------
+
+data "hcloud_network" "zysk" {
+  name = "zysk-net"
 }
 
-resource "hcloud_load_balancer_network" "lb_network" {
-  load_balancer_id = hcloud_load_balancer.lb.id
-  network_id       = hcloud_network.vpc.id
-  ip               = "10.0.1.200"
+data "hcloud_ssh_key" "zysk" {
+  name = "zysk-key"
 }
 
-resource "hcloud_load_balancer_service" "http" {
-  load_balancer_id = hcloud_load_balancer.lb.id
-  protocol         = "http"
-  listen_port      = 80
-  destination_port = 30080
+data "hcloud_firewall" "zysk" {
+  name = "zysk-fw"
+}
 
-  health_check {
-    protocol = "http"
-    port     = 30080
-    interval = 10
-    timeout  = 5
-    retries  = 3
-    http {
-      path = "/healthz"
-    }
+data "hcloud_load_balancer" "zysk" {
+  name = "zysk-lb"
+}
+
+# ---------------------------------------------------------------------------
+# Scrapeme workload node (joins existing zysk K3s cluster)
+# ---------------------------------------------------------------------------
+
+resource "hcloud_server" "workload" {
+  name         = "scrapeme-workload"
+  server_type  = var.workload_server_type
+  image        = "ubuntu-24.04"
+  location     = var.location
+  ssh_keys     = [data.hcloud_ssh_key.zysk.id]
+  firewall_ids = [data.hcloud_firewall.zysk.id]
+
+  network {
+    network_id = data.hcloud_network.zysk.id
+    ip         = "10.0.1.101"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [image, user_data, ssh_keys]
   }
 }
 
-resource "hcloud_load_balancer_target" "master" {
-  load_balancer_id = hcloud_load_balancer.lb.id
-  type             = "server"
-  server_id        = hcloud_server.master.id
-  use_private_ip   = true
+# Join the existing K3s cluster as an agent node
+resource "null_resource" "k3s_agent" {
+  depends_on = [hcloud_server.workload]
+
+  connection {
+    type  = "ssh"
+    host  = hcloud_server.workload.ipv4_address
+    user  = "root"
+    agent = true
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "PRIV_IFACE=$(ip -4 -o addr show | awk '/10\\.0\\.1\\.101\\//{print $2}')",
+      "curl -sfL https://get.k3s.io | K3S_URL=https://10.0.1.1:6443 K3S_TOKEN=${var.k3s_token} INSTALL_K3S_VERSION=${var.k3s_version} sh -s - agent --flannel-iface=$PRIV_IFACE --node-ip=10.0.1.101 --node-label=role=scrapeme-workload",
+    ]
+  }
 }
 
+# Add workload node as LB target
 resource "hcloud_load_balancer_target" "workload" {
-  load_balancer_id = hcloud_load_balancer.lb.id
+  load_balancer_id = data.hcloud_load_balancer.zysk.id
   type             = "server"
   server_id        = hcloud_server.workload.id
   use_private_ip   = true
+
+  depends_on = [null_resource.k3s_agent]
 }
 
-# Ingress Controller
-module "ingress_controller" {
-  source  = "../../modules/ingress-controller"
-  install = true
+# ---------------------------------------------------------------------------
+# Hetzner Volume for prod Postgres (survives node recreation)
+# ---------------------------------------------------------------------------
 
-  depends_on = [null_resource.kubeconfig, null_resource.k3s_agent_workload]
+resource "hcloud_volume" "prod_postgres" {
+  name     = "scrapeme-prod-postgres"
+  size     = 20
+  location = var.location
+
+  labels = {
+    role = "postgres"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
-# Staging
+resource "hcloud_volume_attachment" "prod_postgres" {
+  volume_id = hcloud_volume.prod_postgres.id
+  server_id = hcloud_server.workload.id
+  automount = true
+}
+
+# ---------------------------------------------------------------------------
+# Hetzner Volume for staging Postgres (survives node recreation)
+# ---------------------------------------------------------------------------
+
+resource "hcloud_volume" "staging_postgres" {
+  name     = "scrapeme-staging-postgres"
+  size     = 10
+  location = var.location
+
+  labels = {
+    role = "postgres"
+    env  = "staging"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "hcloud_volume_attachment" "staging_postgres" {
+  volume_id = hcloud_volume.staging_postgres.id
+  server_id = hcloud_server.workload.id
+  automount = true
+}
+
+# ---------------------------------------------------------------------------
+# Staging environment
+# ---------------------------------------------------------------------------
+
 module "staging" {
   source = "../../modules/app-stack"
 
@@ -253,16 +180,23 @@ module "staging" {
   logfire_token      = var.logfire_token
   ghcr_username      = var.ghcr_username
   ghcr_token         = var.ghcr_token
-  install_monitoring = true
-  install_keda       = true
+  install_monitoring = false
+  install_keda       = false
   grafana_password   = var.grafana_password
-  lb_ip              = hcloud_load_balancer.lb.ipv4
+  lb_ip              = data.hcloud_load_balancer.zysk.ipv4
   env_prefix         = "staging"
 
-  depends_on = [module.ingress_controller]
+  node_selector         = { "role" = "scrapeme-workload" }
+  scraper_node_selector = { "role" = "scraper" }
+  postgres_host_path    = "/mnt/staging-postgres"
+
+  depends_on = [null_resource.k3s_agent, hcloud_volume_attachment.staging_postgres]
 }
 
-# Production
+# ---------------------------------------------------------------------------
+# Production environment
+# ---------------------------------------------------------------------------
+
 module "production" {
   source = "../../modules/app-stack"
 
@@ -281,11 +215,15 @@ module "production" {
   logfire_token      = var.logfire_token
   ghcr_username      = var.ghcr_username
   ghcr_token         = var.ghcr_token
-  install_monitoring = false  # Shared Grafana from staging namespace
-  install_keda       = true
+  install_monitoring = false
+  install_keda       = false
   grafana_password   = var.grafana_password
-  lb_ip              = hcloud_load_balancer.lb.ipv4
+  lb_ip              = data.hcloud_load_balancer.zysk.ipv4
   env_prefix         = "prod"
 
-  depends_on = [module.staging]
+  node_selector         = { "role" = "scrapeme-workload" }
+  scraper_node_selector = { "role" = "scraper" }
+  postgres_host_path    = "/mnt/prod-postgres"
+
+  depends_on = [module.staging, hcloud_volume_attachment.prod_postgres]
 }

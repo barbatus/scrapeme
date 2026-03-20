@@ -44,8 +44,6 @@ resource "helm_release" "keda" {
 }
 
 resource "kubernetes_manifest" "agents_scaled_object" {
-  depends_on = [helm_release.keda]
-
   manifest = {
     apiVersion = "keda.sh/v1alpha1"
     kind       = "ScaledObject"
@@ -76,8 +74,6 @@ resource "kubernetes_manifest" "agents_scaled_object" {
 }
 
 resource "kubernetes_manifest" "scrape_scaled_object" {
-  depends_on = [helm_release.keda]
-
   manifest = {
     apiVersion = "keda.sh/v1alpha1"
     kind       = "ScaledObject"

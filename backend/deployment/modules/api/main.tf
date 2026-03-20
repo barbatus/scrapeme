@@ -19,6 +19,16 @@ variable "image_pull_secret" {
   type = string
 }
 
+variable "node_selector" {
+  type    = map(string)
+  default = {}
+}
+
+variable "install_monitoring" {
+  type    = bool
+  default = false
+}
+
 resource "kubernetes_deployment" "api" {
   metadata {
     name      = "scrapeme-api"
@@ -49,9 +59,12 @@ resource "kubernetes_deployment" "api" {
           name = var.image_pull_secret
         }
 
+        node_selector = var.node_selector
+
         container {
-          name  = "api"
-          image = var.image
+          name              = "api"
+          image             = var.image
+          image_pull_policy = "Always"
 
           command = ["uvicorn", "app.server:app", "--host", "0.0.0.0", "--port", "8000"]
 
@@ -111,6 +124,7 @@ resource "kubernetes_service" "api" {
 }
 
 resource "kubernetes_manifest" "api_service_monitor" {
+  count = var.install_monitoring ? 1 : 0
   manifest = {
     apiVersion = "monitoring.coreos.com/v1"
     kind       = "ServiceMonitor"

@@ -13,6 +13,11 @@ variable "storage_size" {
   default = "5Gi"
 }
 
+variable "node_selector" {
+  type    = map(string)
+  default = {}
+}
+
 resource "kubernetes_stateful_set" "rabbitmq" {
   metadata {
     name      = "rabbitmq"
@@ -37,6 +42,8 @@ resource "kubernetes_stateful_set" "rabbitmq" {
       }
 
       spec {
+        node_selector = var.node_selector
+
         container {
           name  = "rabbitmq"
           image = "rabbitmq:3.13-management-alpine"
@@ -81,8 +88,10 @@ resource "kubernetes_stateful_set" "rabbitmq" {
             exec {
               command = ["rabbitmq-diagnostics", "-q", "ping"]
             }
-            initial_delay_seconds = 10
+            initial_delay_seconds = 20
             period_seconds        = 10
+            timeout_seconds       = 5
+            failure_threshold     = 6
           }
         }
       }

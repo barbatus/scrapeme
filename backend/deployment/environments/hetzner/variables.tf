@@ -1,31 +1,39 @@
+# ---------------------------------------------------------------------------
+# Hetzner Cloud
+# ---------------------------------------------------------------------------
+
 variable "hcloud_token" {
   type      = string
   sensitive = true
 }
 
-variable "ssh_public_key_path" {
+variable "location" {
   type    = string
-  default = "~/.ssh/id_rsa.pub"
+  default = "nbg1"
 }
+
+# ---------------------------------------------------------------------------
+# SSH
+# ---------------------------------------------------------------------------
 
 variable "ssh_private_key_path" {
   type    = string
-  default = "~/.ssh/id_rsa"
+  default = "~/.ssh/hetzner"
 }
 
-variable "allowed_ips" {
-  type    = list(string)
-  default = ["0.0.0.0/0"]
+# ---------------------------------------------------------------------------
+# Existing zysk cluster
+# ---------------------------------------------------------------------------
+
+variable "kubeconfig_path" {
+  type        = string
+  description = "Path to zysk K3s kubeconfig"
 }
 
-variable "master_server_type" {
-  type    = string
-  default = "cpx32"
-}
-
-variable "workload_server_type" {
-  type    = string
-  default = "cpx42"
+variable "k3s_token" {
+  type        = string
+  sensitive   = true
+  description = "K3s node token from zysk master (cat /var/lib/rancher/k3s/server/node-token)"
 }
 
 variable "k3s_version" {
@@ -33,8 +41,22 @@ variable "k3s_version" {
   default = "v1.31.4+k3s1"
 }
 
+# ---------------------------------------------------------------------------
+# Server sizing
+# ---------------------------------------------------------------------------
+
+variable "workload_server_type" {
+  type    = string
+  default = "cpx42"
+}
+
+# ---------------------------------------------------------------------------
+# Kubernetes / Application
+# ---------------------------------------------------------------------------
+
 variable "image" {
-  type = string
+  type        = string
+  description = "Container image (e.g. ghcr.io/barbatus/scrapeme:latest)"
 }
 
 variable "ghcr_username" {
@@ -46,6 +68,10 @@ variable "ghcr_token" {
   sensitive = true
 }
 
+# ---------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------
+
 variable "db_password" {
   type      = string
   sensitive = true
@@ -55,6 +81,10 @@ variable "staging_db_password" {
   type      = string
   sensitive = true
 }
+
+# ---------------------------------------------------------------------------
+# RabbitMQ
+# ---------------------------------------------------------------------------
 
 variable "rabbitmq_password" {
   type      = string
@@ -68,6 +98,10 @@ variable "staging_rabbitmq_password" {
   default   = "guest"
 }
 
+# ---------------------------------------------------------------------------
+# API keys
+# ---------------------------------------------------------------------------
+
 variable "openrouter_api_key" {
   type      = string
   sensitive = true
@@ -79,6 +113,10 @@ variable "capsolver_api_key" {
   sensitive = true
   default   = ""
 }
+
+# ---------------------------------------------------------------------------
+# Scraper / Proxy
+# ---------------------------------------------------------------------------
 
 variable "proxy_url" {
   type    = string
@@ -100,6 +138,10 @@ variable "cdp_url" {
   type    = string
   default = ""
 }
+
+# ---------------------------------------------------------------------------
+# Observability
+# ---------------------------------------------------------------------------
 
 variable "sentry_dsn" {
   type    = string

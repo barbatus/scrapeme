@@ -62,6 +62,11 @@ variable "memory_limit" {
   default = "3Gi"
 }
 
+variable "node_selector" {
+  type    = map(string)
+  default = {}
+}
+
 locals {
   beat_flag = var.beat_enabled ? "-B" : ""
   command = [
@@ -103,10 +108,13 @@ resource "kubernetes_deployment" "worker" {
           name = var.image_pull_secret
         }
 
+        node_selector = var.node_selector
+
         container {
-          name    = var.name
-          image   = var.image
-          command = local.full_command
+          name              = var.name
+          image             = var.image
+          image_pull_policy = "Always"
+          command           = local.full_command
 
           port {
             container_port = 9090

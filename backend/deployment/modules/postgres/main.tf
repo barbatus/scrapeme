@@ -17,6 +17,11 @@ variable "storage_size" {
   default = "10Gi"
 }
 
+variable "node_selector" {
+  type    = map(string)
+  default = {}
+}
+
 resource "kubernetes_stateful_set" "postgres" {
   metadata {
     name      = "postgres"
@@ -41,6 +46,8 @@ resource "kubernetes_stateful_set" "postgres" {
       }
 
       spec {
+        node_selector = var.node_selector
+
         container {
           name  = "postgres"
           image = "postgres:15-alpine"
@@ -57,6 +64,11 @@ resource "kubernetes_stateful_set" "postgres" {
           env {
             name  = "POSTGRES_PASSWORD"
             value = var.db_password
+          }
+
+          env {
+            name  = "PGDATA"
+            value = "/var/lib/postgresql/data/pgdata"
           }
 
           resources {
@@ -83,21 +95,37 @@ resource "kubernetes_stateful_set" "postgres" {
             period_seconds        = 5
           }
         }
+
+        # When a host_path is provided, use it directly instead of the VCT
+        dynamic "volume" {
+          for_each = var.host_path != "" ? [1] : []
+          content {
+            name = "postgres-data"
+            host_path {
+              path = var.host_path
+              type = "DirectoryOrCreate"
+            }
+          }
+        }
       }
     }
 
-    volume_claim_template {
-      metadata {
-        name = "postgres-data"
-      }
+    # Only use a volume_claim_template when no host_path is set
+    dynamic "volume_claim_template" {
+      for_each = var.host_path == "" ? [1] : []
+      content {
+        metadata {
+          name = "postgres-data"
+        }
 
-      spec {
-        access_modes       = ["ReadWriteOnce"]
-        storage_class_name = "local-path"
+        spec {
+          access_modes       = ["ReadWriteOnce"]
+          storage_class_name = "local-path"
 
-        resources {
-          requests = {
-            storage = var.storage_size
+          resources {
+            requests = {
+              storage = var.storage_size
+            }
           }
         }
       }
@@ -123,6 +151,12 @@ resource "kubernetes_service" "postgres" {
 
     type = "ClusterIP"
   }
+}
+
+variable "host_path" {
+  type        = string
+  default     = ""
+  description = "Host path for postgres data (e.g. Hetzner Volume mount). When set, uses hostPath instead of PVC."
 }
 
 output "host" {
