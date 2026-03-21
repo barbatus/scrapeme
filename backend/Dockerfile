@@ -48,9 +48,8 @@ RUN poetry config virtualenvs.create false \
 # Download Camoufox browser binary
 RUN python -m camoufox fetch
 
-# Remove hrequests CGO binary that may have been corrupted by QEMU emulation
-# during cross-platform build
-RUN find /usr/local/lib -name "*.so" -path "*/hrequests/*cgo*" -delete 2>/dev/null || true
+# Download hrequests CGO library at build time
+RUN python -c "import hrequests; hrequests.firefox.Session()" 2>/dev/null || true
 
 COPY . .
 

@@ -56,6 +56,7 @@ class BatchStatus(BaseModel):
 
     status: Literal["failed", "success"]
     task_id: str
+    urls: tuple[str, ...] = ()
     error_message: str | None = None
 
     def __eq__(self, other: object) -> bool:
@@ -72,10 +73,12 @@ class BatchStatus(BaseModel):
 class ExtractionResult(BaseModel):
     data: Any = None
     duration_sec: float | None = None
+    error: str | None = None
 
 
 class PhaseProgress(BaseModel):
     batch_task_ids: set[str] = Field(default_factory=set)
+    task_urls: dict[str, list[str]] = Field(default_factory=dict)
     done: set[BatchStatus] = Field(default_factory=set)
     started_at: float = 0.0
     elapsed_mins: float | None = None
@@ -110,7 +113,7 @@ class ScrapeState(BaseModel):
     scrapes: PhaseProgress = Field(default_factory=PhaseProgress)
     extracts: PhaseProgress = Field(default_factory=PhaseProgress)
 
-    # url → browser scrape result
+    # url → browser scrape result (includes error for failed scrapes)
     scrape_results_by_url: dict[str, BrowserScrapeResult] = Field(default_factory=dict)
     # url → extraction result + duration
     extraction_results_by_url: dict[str, ExtractionResult] = Field(default_factory=dict)
@@ -118,7 +121,7 @@ class ScrapeState(BaseModel):
     @property
     def scraped_content(self) -> dict[str, str]:
         """url → markdown."""
-        return {url: r.markdown for url, r in self.scrape_results_by_url.items()}
+        return {url: r.markdown for url, r in self.scrape_results_by_url.items() if r.markdown}
 
     ai_usage: AIUsageStats = Field(default_factory=AIUsageStats)
 
@@ -164,17 +167,18 @@ def drain_tasks(
     for task_id in step.batch_task_ids:
         if task_id in step.done:
             continue
+        urls = tuple(step.task_urls.get(task_id, []))
         if is_task_ready(task_id):
             try:
                 result = get_task_result(task_id, result_type)
-                step.done.add(BatchStatus(status="success", task_id=task_id))
+                step.done.add(BatchStatus(status="success", task_id=task_id, urls=urls))
                 results.append((task_id, result))
             except Exception as e:
                 logger.error(f"{log_prefix}.task_failed", extra={"task_id": task_id, "error": str(e)})
-                step.done.add(BatchStatus(status="failed", task_id=task_id, error_message=str(e)))
+                step.done.add(BatchStatus(status="failed", task_id=task_id, urls=urls, error_message=str(e)))
         elif timed_out:
             logger.warning(f"{log_prefix}.timeout", extra={"task_id": task_id})
-            step.done.add(BatchStatus(status="failed", task_id=task_id, error_message="Drain timeout"))
+            step.done.add(BatchStatus(status="failed", task_id=task_id, urls=urls, error_message="Drain timeout"))
 
     return results
 
@@ -293,6 +297,7 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
         for url in state.urls:
             task_id = enqueue_scrape(url, use_proxy=state.use_proxy, use_cache=state.use_cache, priority=priority)
             state.scrapes.batch_task_ids.add(task_id)
+            state.scrapes.task_urls[task_id] = [url]
 
         state.scrapes.started_at = time.time()
         state.current_node_progress = 100
@@ -327,8 +332,19 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             timeout_sec=DRAIN_TIMEOUT_SEC,
         )
 
-        for task_id, result in scrape_results:
-            state.scrape_results_by_url[result.url] = result
+        result_by_task = {task_id: result for task_id, result in scrape_results}
+
+        for batch_status in state.scrapes.done:
+            result = result_by_task.get(batch_status.task_id)
+            if result:
+                state.scrape_results_by_url[result.url] = result
+                if result.original_url:
+                    state.scrape_results_by_url[result.original_url] = result
+            elif batch_status.status == "failed" and batch_status.error_message:
+                for url in batch_status.urls:
+                    state.scrape_results_by_url[url] = BrowserScrapeResult(
+                        url=url, error=batch_status.error_message,
+                    )
 
         scrapes_done = len(state.scrapes.done) == len(state.scrapes.batch_task_ids)
 
@@ -356,6 +372,7 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
                 priority=priority,
             )
             state.extracts.batch_task_ids.add(task_id)
+            state.extracts.task_urls[task_id] = batch.urls
 
         state.extracts.started_at = time.time()
         logger.info(
@@ -377,15 +394,24 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             timeout_sec=DRAIN_TIMEOUT_SEC,
         )
 
-        for _, batch in batch_results:
-            per_url_secs = round(batch.elapsed_secs / len(batch.urls), 2) if batch.elapsed_secs and batch.urls else None
-            for i, input_url in enumerate(batch.urls):
-                result_data = batch.results[i].result if i < len(batch.results) else None
-                state.extraction_results_by_url[input_url] = ExtractionResult(
-                    data=result_data,
-                    duration_sec=per_url_secs,
-                )
-            state.ai_usage.add(batch.usage)
+        batch_by_task = {task_id: batch for task_id, batch in batch_results}
+
+        for batch_status in state.extracts.done:
+            batch = batch_by_task.get(batch_status.task_id)
+            if batch:
+                batch_secs = round(batch.elapsed_secs, 2) if batch.elapsed_secs else None
+                for i, input_url in enumerate(batch_status.urls):
+                    result_data = batch.results[i].result if i < len(batch.results) else None
+                    state.extraction_results_by_url[input_url] = ExtractionResult(
+                        data=result_data,
+                        duration_sec=batch_secs,
+                    )
+                state.ai_usage.add(batch.usage)
+            elif batch_status.status == "failed" and batch_status.error_message:
+                for url in batch_status.urls:
+                    state.extraction_results_by_url[url] = ExtractionResult(
+                        error=batch_status.error_message,
+                    )
 
         state.current_node_progress = state.extracts.progress_pct
         state.update_progress(2)
@@ -420,6 +446,7 @@ def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
         url=url,
         markdown=state.scraped_content.get(url),
         extraction=extraction.data if extraction else None,
+        error=(scrape_data.error if scrape_data else None) or (extraction.error if extraction else None),
         stats=stats,
     )
 

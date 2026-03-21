@@ -97,11 +97,9 @@ def scrape_md(
             browser_state=config.browser_state,
         )
 
-        if config.use_cdp:
-            page.goto(config.url, wait_until="domcontentloaded")
-            time.sleep(8)
-        else:
-            page.goto(config.url, wait_until="networkidle")
+        timeout_ms = config.timeout * 1000
+        page.goto(config.url, wait_until="domcontentloaded", timeout=timeout_ms)
+        time.sleep(config.wait_dom_sec)
 
         url: str = page.evaluate("window.location.href;")
 
@@ -175,14 +173,17 @@ def scrape_md(
             raise
 
         is_bot_detected = isinstance(e, BotDetectedException)
-        use_proxy = is_bot_detected
+
+        if not is_bot_detected:
+            raise
+
+        use_proxy = True
         # If headless failed, fall back to virtual display (harder to detect)
         use_headless = False if config.use_headless else config.use_headless
         # Escalate to CDP immediately if captcha failed, or after max retry
         force_cdp = e.escalate_to_cdp if isinstance(e, BotDetectedException) else False
         use_cdp = not config.skip_cdp and (
-            config.use_cdp or force_cdp
-            or (retry_attempt >= config.max_retry and config.use_proxy and is_bot_detected)
+            config.use_cdp or force_cdp or (retry_attempt >= config.max_retry and config.use_proxy)
         )
 
         new_config = config.copy_with(use_proxy=use_proxy, use_headless=use_headless, use_cdp=use_cdp)
@@ -265,7 +266,8 @@ class ScraperConfig:
     use_headless: bool = False
     use_cdp: bool = False
     skip_cdp: bool = False
-    timeout: int = 30
+    timeout: int = 10
+    wait_dom_sec: int = 5
     browser_state: dict[str, object] | None = None  # Playwright storage_state
 
     def copy_with(
@@ -287,5 +289,6 @@ class ScraperConfig:
             use_cdp=use_cdp if use_cdp is not None else self.use_cdp,
             skip_cdp=skip_cdp if skip_cdp is not None else self.skip_cdp,
             timeout=timeout if timeout is not None else self.timeout,
+            wait_dom_sec=8 if (use_cdp if use_cdp is not None else self.use_cdp) else self.wait_dom_sec,
             browser_state=self.browser_state,
         )
