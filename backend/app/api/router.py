@@ -30,7 +30,7 @@ def _to_response_item(item: ScrapeResponseItem) -> ScrapeResponseItemResponse:
     return ScrapeResponseItemResponse(
         url=item.url,
         markdown=item.markdown,
-        extracted=item.extracted,
+        extraction=item.extraction,
         error=item.error,
         stats=ScrapeItemStatsResponse(
             duration_sec=item.stats.duration_sec,
@@ -75,7 +75,10 @@ async def scrape(request: ScrapeRequest) -> ScrapeResponse:
 
     broker_result = await wait_for_result(execution_id)
 
-    return ScrapeResponse(execution_id=execution_id, data=_to_result_response(broker_result.result))
+    return ScrapeResponse(
+        execution_id=execution_id,
+        data=_to_result_response(broker_result.result) if broker_result.result else None,
+    )
 
 
 @router.get("/scrape/{execution_id}", response_model=ExecutionStatusResponse)
@@ -86,7 +89,7 @@ async def get_scrape_status(execution_id: str) -> ExecutionStatusResponse:
             execution_id=execution_id,
             status=broker_result.status,
             progress=broker_result.progress,
-            result=_to_result_response(broker_result.result),
+            result=_to_result_response(broker_result.result) if broker_result.result else None,
             elapsed_secs=broker_result.elapsed_secs,
         )
 

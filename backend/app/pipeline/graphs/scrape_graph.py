@@ -393,7 +393,7 @@ def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
     return ScrapeResponseItem(
         url=url,
         markdown=state.scraped_content.get(url),
-        extracted=state.extraction_results_by_url.get(url),
+        extraction=state.extraction_results_by_url.get(url),
         stats=stats,
     )
 

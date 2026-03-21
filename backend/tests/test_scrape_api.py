@@ -23,6 +23,7 @@ async def test_scrape_e2e(client: AsyncClient):
     body = resp.json()
 
     assert body["data"] is not None
+    assert body["error"] is None
 
     responses = body["data"]["scrapes"]
     assert len(responses) == 1
@@ -63,12 +64,13 @@ async def test_scrape_e2e_with_extraction(client: AsyncClient):
     page = body["data"]["scrapes"][0]
     assert page["markdown"] is not None
 
-    extracted = page["extracted"]
-    assert extracted is not None, "Expected extraction results"
+    extraction = page["extraction"]
+    assert extraction is not None, "Expected extraction results"
 
-    books = extracted["books"]
+    books = extraction["books"]
     assert isinstance(books, list)
     assert len(books) == 20, f"Expected 20 books, got {len(books)}"
+    assert all(isinstance(b, str) for b in books), "All books should be strings"
 
 
 @pytest.mark.timeout(120)
@@ -95,10 +97,15 @@ async def test_scrape_async_poll(client: AsyncClient):
 
         if status_body["status"] == "completed":
             assert status_body["result"] is not None
+            assert status_body["error"] is None
+            assert isinstance(status_body["progress"], int)
+            assert isinstance(status_body["elapsed_secs"], int | float)
             responses = status_body["result"]["scrapes"]
             assert len(responses) == 1
-            assert responses[0]["url"] == TARGET_URL
-            assert responses[0]["markdown"] is not None
+            page = responses[0]
+            assert page["url"] == TARGET_URL
+            assert page["markdown"] is not None
+            assert page["stats"] is not None
             return
 
         assert status_body["status"] in ("pending", "running"), f"Unexpected status: {status_body['status']}"

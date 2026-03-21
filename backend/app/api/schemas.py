@@ -47,7 +47,7 @@ class ScrapeItemStatsResponse(BaseModel):
 class ScrapeResponseItemResponse(BaseModel):
     url: str
     markdown: str | None = None
-    extracted: dict[str, Any] | str | None = None
+    extraction: dict[str, Any] | str | None = None
     error: str | None = None
     stats: ScrapeItemStatsResponse | None = None
 

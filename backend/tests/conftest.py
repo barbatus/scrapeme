@@ -81,12 +81,14 @@ def _bypass_pubsub():
 
         execution = get_execution(execution_id)
         if execution and execution.result:
-            return BrokerResult(result=execution.result)
+            from app.db.models import ExecutionStatus
+            return BrokerResult(result=execution.result, status=ExecutionStatus.COMPLETED, progress=100)
         raise RuntimeError(f"Execution {execution_id} has no result (status={getattr(execution, 'status', None)})")
 
     with (
         patch("app.api.router.wait_for_result", side_effect=_wait_for_result),
         patch("app.pipeline.orchestrator.publish_result"),
+        patch("app.pipeline.orchestrator.publish_progress"),
     ):
         yield
 

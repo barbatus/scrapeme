@@ -96,7 +96,7 @@ kill-tasks-hetzner:
 run-scrape-staging:
 	@curl -s --max-time 120 -X POST "http://scrapeme-staging-api.46.225.45.157.sslip.io/api/v2/scrape" \
 		-H "Content-Type: application/json" \
-		-d '{"urls": ["https://www.youtube.com/watch?v=DHXCeRN2e2A"], "models": ["openai/gpt-5-mini"], "prompt": "Extract video title", "schema": {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}}' | python -m json.tool
+		-d '{"urls": ["https://books.toscrape.com/"], "models": ["deepseek/deepseek-chat-v3-0324"], "prompt": "Extract all book titles from the page", "schema": {"type": "object", "properties": {"books": {"type": "array", "items": {"type": "string"}, "description": "List of book titles"}}, "required": ["books"]}}' | python -m json.tool
 
 run-search-staging:
 	@curl -s --max-time 600 -X POST "http://scrapeme-staging-api.46.225.45.157.sslip.io/api/v2/scrape" \

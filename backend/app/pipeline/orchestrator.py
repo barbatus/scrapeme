@@ -23,7 +23,7 @@ from app.pipeline.graphs.scrape_graph import (
 )
 from app.pipeline.llm import DEFAULT_MODEL, ModelEnum
 from app.pipeline.tasks import tick_graph
-from app.services.execution_service import publish_result
+from app.services.execution_service import publish_progress, publish_result
 from app.services.graph_execution_service import graph_execution_service
 
 logger = logging.getLogger(__name__)
@@ -194,6 +194,8 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
             current_node_progress=state.current_node_progress,
             progress=state.progress,
         )
+
+        publish_progress(execution_id, progress=state.progress)
 
         tick_graph.apply_async(
             kwargs={"execution_id": execution_id},
