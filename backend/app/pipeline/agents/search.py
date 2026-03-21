@@ -1,4 +1,4 @@
-"""LLM-based search results parser."""
+"""Search agent — models, URL sanitization, and LLM-based fallback parser."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from app.pipeline.llm import _build_model
 
 logger = logging.getLogger(__name__)
 
-SEARCH_PARSER_MODEL = "openai/gpt-4.1-nano"
-SEARCH_PARSER_FALLBACK = "openai/gpt-4.1-mini"
+SEARCH_PARSER_MODEL = "openai/gpt-5-nano"
+SEARCH_PARSER_FALLBACK = "openai/gpt-5-mini"
 
 # Google redirect pattern: /url?q=https://example.com/...&sa=...
 _GOOGLE_REDIRECT_RE = re.compile(r"^/url\?.*?q=(https?://[^&]+)")
@@ -32,11 +32,7 @@ class SearchResult(BaseModel):
     description: str | None = None
 
 
-class SearchResults(BaseModel):
-    results: list[SearchResult] = Field(description="Organic search results in order")
-
-
-def _sanitize_url(url: str) -> str:
+def sanitize_url(url: str) -> str:
     url = url.strip()
     m = _GOOGLE_REDIRECT_RE.match(url)
     if m:
@@ -47,20 +43,23 @@ def _sanitize_url(url: str) -> str:
     return url
 
 
-def sanitize_search_results(results: SearchResults) -> list[SearchResult]:
+class SearchResults(BaseModel):
+    results: list[SearchResult] = Field(description="Organic search results in order")
+
+
+def _sanitize_search_results(results: SearchResults) -> list[SearchResult]:
     sanitized = []
     for r in results.results:
-        clean_url = _sanitize_url(r.url)
-        if clean_url.startswith("http"):
-            sanitized.append(SearchResult(title=r.title, url=clean_url, description=r.description))
+        if r.url.startswith("http"):
+            sanitized.append(r)
     return sanitized
 
 
-async def parse_search_results(
+async def parse_search_results_by_llm(
     markdown: str,
     models: list[str] | None = None,
 ) -> list[SearchResult]:
-    """Parse search engine results page markdown into structured results."""
+    """Parse search engine results page markdown into structured results using LLM."""
     model_ids = models or [SEARCH_PARSER_MODEL, SEARCH_PARSER_FALLBACK]
     built = [_build_model(m) for m in model_ids]
 
@@ -77,7 +76,7 @@ async def parse_search_results(
     success = True
     try:
         result = await agent.run(user_message)
-        output = sanitize_search_results(result.output)
+        output = _sanitize_search_results(result.output)
     except Exception:
         success = False
         observe_llm_request(SEARCH_PARSER_MODEL, monotonic() - start, success=False)

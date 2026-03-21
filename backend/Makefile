@@ -104,6 +104,12 @@ run-search-staging:
 		-d '{"search": "weather in Warsaw today", "search_limit": 2, "models": ["openai/gpt-5-mini"], "prompt": "Extract weather details", "schema": {"type": "object", "properties": {"temperature": {"type": "string"}, "conditions": {"type": "string"}, "humidity": {"type": "string"}}, "required": ["temperature", "conditions"]}}' \
 		| python -m json.tool
 
+run-local-search:
+	@curl -s --max-time 300 -X POST "http://localhost:8000/api/v2/scrape" \
+		-H "Content-Type: application/json" \
+		-d '{"search": "weather in Totonto today", "search_limit": 2, "models": ["openai/gpt-5-mini"], "prompt": "Extract weather details in C", "schema": {"type": "object", "properties": {"temperature": {"type": "string"}, "conditions": {"type": "string"}, "humidity": {"type": "string"}}, "required": ["temperature", "conditions"]}}' \
+		| python3 -m json.tool
+
 purge-queues-hetzner:
 	@NS=$$([ "$(DEPLOY_ENV)" = "production" ] && echo "$(NAMESPACE_PROD)" || echo "$(NAMESPACE_STAGING)"); \
 	kubectl -n $$NS exec deploy/scrapeme-agents -- celery -A app.pipeline.worker:agents_app purge -f && \

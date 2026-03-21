@@ -27,6 +27,7 @@ def enqueue_scrape(
     use_headless: bool = True,
     max_retry: int = 5,
     skip_cdp: bool = False,
+    min_markdown_length: int = 100,
     priority: int = 50,
 ) -> str:
     """Enqueue a scrape_page task with a deterministic (cacheable) or unique task ID."""
@@ -43,6 +44,7 @@ def enqueue_scrape(
             "use_headless": use_headless,
             "max_retry": max_retry,
             "skip_cdp": skip_cdp,
+            "min_markdown_length": min_markdown_length,
         },
         task_id=task_id,
         priority=priority,

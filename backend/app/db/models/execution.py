@@ -56,7 +56,8 @@ class ChallengeResultItem(BaseModel):
 
 
 class ScrapeItemStats(BaseModel):
-    duration_sec: float | None = None
+    scrape_duration_sec: float | None = None
+    extraction_duration_sec: float | None = None
     proxy_used: bool = False
     headless_used: bool = True
     cdp_used: bool = False
@@ -76,9 +77,19 @@ class ScrapeResponseItem(BaseModel):
     stats: ScrapeItemStats | None = None
 
 
+class SearchStats(BaseModel):
+    engine: str
+    url: str | None = None
+    duration_sec: float | None = None
+    proxy_used: bool = False
+    cdp_used: bool = False
+    captcha_solved: bool = False
+
+
 class ScrapeResult(BaseModel):
     search: list[ScrapeResponseItem] | None = None
     scrapes: list[ScrapeResponseItem]
+    search_stats: list[SearchStats] = []
     ai_usage: AIUsageStats | None = None
 
 

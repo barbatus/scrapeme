@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,6 +25,9 @@ from app.pipeline.scraper.solvers import (
 )
 
 logger = logging.getLogger(__name__)
+
+_TRAILING_SPACES = re.compile(r"[ \t]+$", re.MULTILINE)
+_EXCESSIVE_BLANK_LINES = re.compile(r"\n{3,}")
 
 
 @dataclass
@@ -48,7 +52,10 @@ def parse_domain(url: str) -> str:
 
 
 def html_to_markdown(html: str) -> str:
-    return str(md(html, heading_style="ATX"))
+    text = str(md(html, heading_style="ATX"))
+    text = _TRAILING_SPACES.sub("", text)
+    text = _EXCESSIVE_BLANK_LINES.sub("\n\n", text)
+    return text.strip()
 
 
 def _get_storage_state(
@@ -71,6 +78,7 @@ def scrape_md(
     config: ScraperConfig,
     retry_attempt: int = 0,
     on_heartbeat: Callable[[], None] | None = lambda: None,
+    on_validate: Callable[[str], None] | None = None,
     start_time: float | None = None,
 ) -> ScrapeResultBrowser:
     """Scrape a page to markdown with automatic retry and proxy escalation."""
@@ -122,17 +130,17 @@ def scrape_md(
             challenges=challenges,
         )
 
-        if len(markdown) < 100:
-            raise BotDetectedException(config.url, "No markdown found", stats)
-
         blocked = detect_bot(page)
-        if detect_bot(page):
+        if blocked:
             raise BotDetectedException(
                 config.url,
                 f"Bot detected: {blocked}",
                 stats,
                 escalate_to_cdp=True,
             )
+
+        if on_validate:
+            on_validate(markdown)
 
         browser_state: dict[str, object] | None = _get_storage_state(page)
 
@@ -173,7 +181,8 @@ def scrape_md(
         # Escalate to CDP immediately if captcha failed, or after max retry
         force_cdp = e.escalate_to_cdp if isinstance(e, BotDetectedException) else False
         use_cdp = not config.skip_cdp and (
-            config.use_cdp or force_cdp or (retry_attempt >= config.max_retry and config.use_proxy and is_bot_detected)
+            config.use_cdp or force_cdp
+            or (retry_attempt >= config.max_retry and config.use_proxy and is_bot_detected)
         )
 
         new_config = config.copy_with(use_proxy=use_proxy, use_headless=use_headless, use_cdp=use_cdp)
@@ -192,6 +201,7 @@ def scrape_md(
             config=new_config,
             retry_attempt=retry_attempt + 1,
             on_heartbeat=on_heartbeat,
+            on_validate=on_validate,
             start_time=start_time,
         )
 

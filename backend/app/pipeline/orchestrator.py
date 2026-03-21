@@ -173,6 +173,8 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
             result = ScrapeResult(
                 search=end_data.search,
                 scrapes=end_data.scrapes,
+                search_stats=end_data.search_stats,
+                ai_usage=end_data.ai_usage,
             )
 
             graph_execution_service.complete(

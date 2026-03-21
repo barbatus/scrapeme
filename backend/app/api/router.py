@@ -13,12 +13,14 @@ from app.pipeline.tasks import start_graph
 from app.services.execution_service import get_execution, get_result_from_broker, wait_for_result
 
 from .schemas import (
+    AIUsageResponse,
     ExecutionStatusResponse,
     ScrapeItemStatsResponse,
     ScrapeRequest,
     ScrapeResponse,
     ScrapeResponseItemResponse,
     ScrapeResultResponse,
+    SearchStatsResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -33,7 +35,8 @@ def _to_response_item(item: ScrapeResponseItem) -> ScrapeResponseItemResponse:
         extraction=item.extraction,
         error=item.error,
         stats=ScrapeItemStatsResponse(
-            duration_sec=item.stats.duration_sec,
+            scrape_duration_sec=item.stats.scrape_duration_sec,
+            extraction_duration_sec=item.stats.extraction_duration_sec,
             proxy_used=item.stats.proxy_used,
             cdp_used=item.stats.cdp_used,
             captcha_solved=item.stats.captcha_solved,
@@ -44,9 +47,28 @@ def _to_response_item(item: ScrapeResponseItem) -> ScrapeResponseItemResponse:
 
 
 def _to_result_response(result: ScrapeResult) -> ScrapeResultResponse:
+    ai_usage = (
+        AIUsageResponse(
+            input_tokens=result.ai_usage.input_tokens,
+            output_tokens=result.ai_usage.output_tokens,
+            total_tokens=result.ai_usage.total_tokens,
+        )
+        if result.ai_usage and result.ai_usage.by_model
+        else None
+    )
+    search_stats = None
+    if result.search_stats:
+        last = result.search_stats[-1]
+        total_duration = round(sum(s.duration_sec or 0 for s in result.search_stats), 2)
+        search_stats = SearchStatsResponse(
+            engine_used=last.engine,
+            duration_sec=total_duration,
+        )
     return ScrapeResultResponse(
         search=[_to_response_item(i) for i in result.search] if result.search else None,
         scrapes=[_to_response_item(i) for i in result.scrapes],
+        search_stats=search_stats,
+        ai_usage=ai_usage,
     )
 
 
@@ -78,6 +100,7 @@ async def scrape(request: ScrapeRequest) -> ScrapeResponse:
     return ScrapeResponse(
         execution_id=execution_id,
         data=_to_result_response(broker_result.result) if broker_result.result else None,
+        elapsed_sec=broker_result.elapsed_secs,
     )
 
 
@@ -90,7 +113,7 @@ async def get_scrape_status(execution_id: str) -> ExecutionStatusResponse:
             status=broker_result.status,
             progress=broker_result.progress,
             result=_to_result_response(broker_result.result) if broker_result.result else None,
-            elapsed_secs=broker_result.elapsed_secs,
+            elapsed_sec=broker_result.elapsed_secs,
         )
 
     execution = get_execution(execution_id)
@@ -103,5 +126,5 @@ async def get_scrape_status(execution_id: str) -> ExecutionStatusResponse:
         progress=execution.progress,
         result=_to_result_response(execution.result) if execution.result else None,
         error=execution.error,
-        elapsed_secs=float(execution.elapsed_secs) if execution.elapsed_secs is not None else None,
+        elapsed_sec=float(execution.elapsed_secs) if execution.elapsed_secs is not None else None,
     )

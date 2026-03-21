@@ -1,4 +1,5 @@
 from app.db.models.execution import (
+    ChallengeStatus,
     Execution,
     ExecutionDetails,
     ExecutionRequest,
@@ -7,9 +8,11 @@ from app.db.models.execution import (
     ScrapeItemStats,
     ScrapeResponseItem,
     ScrapeResult,
+    SearchStats,
 )
 
 __all__ = [
+    "ChallengeStatus",
     "Execution",
     "ExecutionDetails",
     "ExecutionRequest",
@@ -18,4 +21,5 @@ __all__ = [
     "ScrapeItemStats",
     "ScrapeResponseItem",
     "ScrapeResult",
+    "SearchStats",
 ]

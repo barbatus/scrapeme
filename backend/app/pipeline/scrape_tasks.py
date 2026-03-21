@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.db.models.execution import ChallengeResultItem
 from app.metrics import observe_scrape
+from app.pipeline.scraper.exceptions import BotDetectedException
 from app.pipeline.scraper.scrapers import ScraperConfig, parse_domain, scrape_md
 from app.services.domain_state import DomainState, domain_state_service
 
@@ -44,6 +45,7 @@ def scrape_page(
     use_headless: bool = True,
     max_retry: int = 3,
     skip_cdp: bool = False,
+    min_markdown_length: int = 100,
 ) -> dict[str, str | float | bool | int]:
     domain = parse_domain(url)
 
@@ -60,7 +62,7 @@ def scrape_page(
     else:
         use_cdp = False
         browser_state = None
-        logger.info(f"Scraping {url} (proxy={use_proxy}, headless={use_headless})")
+        logger.info(f"Scraping {url} (proxy={use_proxy}, headless={use_headless}, cdp={use_cdp})")
 
     config = ScraperConfig(
         url=url,
@@ -71,7 +73,12 @@ def scrape_page(
         skip_cdp=skip_cdp,
         browser_state=browser_state,
     )
-    result = scrape_md(config=config)
+
+    def _validate_markdown(markdown: str) -> None:
+        if len(markdown) < min_markdown_length:
+            raise BotDetectedException(url, f"Markdown too short ({len(markdown)} < {min_markdown_length})")
+
+    result = scrape_md(config=config, on_validate=_validate_markdown)
 
     observe_scrape(domain, result.stats.duration_sec, success=True)
 

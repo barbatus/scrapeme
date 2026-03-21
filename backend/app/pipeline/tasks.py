@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from time import monotonic
 from typing import Any
 
 from celery import shared_task
@@ -23,6 +24,7 @@ class BatchExtractionResult(BaseModel):
     urls: list[str]
     results: list[BatchExtractionItem]
     usage: TaskUsage = TaskUsage()
+    elapsed_secs: float | None = None
 
 
 @shared_task(name="app.pipeline.tasks.run_batch_extraction", bind=True, max_retries=1)
@@ -39,11 +41,14 @@ def run_batch_extraction(
     batch = ExtractionBatch(pages=pages, token_count=sum(p.token_count for p in pages), is_full=False)
 
     logger.info(f"Running batch extraction for {len(pages)} URLs")
+    start = monotonic()
     extractions, usage = asyncio.run(extract_batch(batch, prompt, models, schema))
+    elapsed_secs = round(monotonic() - start, 2)
     return {
         "urls": batch.urls,
         "results": [e.model_dump() for e in extractions],
         "usage": usage.model_dump(),
+        "elapsed_secs": elapsed_secs,
     }
 
 

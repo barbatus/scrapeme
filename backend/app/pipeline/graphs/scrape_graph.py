@@ -21,11 +21,19 @@ from pydantic_graph import BaseNode, End, Graph, GraphRunContext
 from sqlalchemy import func, select
 
 from app.db import close_sync_session, get_sync_session
-from app.db.models import Execution, ExecutionStatus, ScrapeItemStats, ScrapeResponseItem, ScrapeResult
+from app.db.models import (
+    ChallengeStatus,
+    Execution,
+    ExecutionStatus,
+    ScrapeItemStats,
+    ScrapeResponseItem,
+    ScrapeResult,
+    SearchStats,
+)
 from app.pipeline.agents.extractor import compute_extraction_batches
-from app.pipeline.agents.search import parse_search_results
 from app.pipeline.llm import ModelEnum
 from app.pipeline.scrape_tasks import BrowserScrapeResult
+from app.pipeline.search import parse_search_html
 from app.pipeline.tasks import BatchExtractionResult
 from app.pipeline.tools import (
     enqueue_batch_extraction,
@@ -61,6 +69,11 @@ class BatchStatus(BaseModel):
         return hash(self.task_id)
 
 
+class ExtractionResult(BaseModel):
+    data: Any = None
+    duration_sec: float | None = None
+
+
 class PhaseProgress(BaseModel):
     batch_task_ids: set[str] = Field(default_factory=set)
     done: set[BatchStatus] = Field(default_factory=set)
@@ -89,7 +102,8 @@ class ScrapeState(BaseModel):
 
     # Search phase tracking
     search_task_id: str | None = None
-    search_engine: Literal["google", "bing"] = "bing"
+    search_engine: Literal["google", "bing"] = "google"
+    search_attempts: list[SearchStats] = Field(default_factory=list)
     # URLs discovered by search
     found_urls: list[str] = Field(default_factory=list)
 
@@ -98,8 +112,8 @@ class ScrapeState(BaseModel):
 
     # url → browser scrape result
     scrape_results_by_url: dict[str, BrowserScrapeResult] = Field(default_factory=dict)
-    # url → extracted data
-    extraction_results_by_url: dict[str, Any] = Field(default_factory=dict)
+    # url → extraction result + duration
+    extraction_results_by_url: dict[str, ExtractionResult] = Field(default_factory=dict)
 
     @property
     def scraped_content(self) -> dict[str, str]:
@@ -178,7 +192,12 @@ class RouteNode(BaseNode[ScrapeState, None, ScrapeOutput]):
         return DispatchScrape()
 
 
-def _dispatch_search_scrape(*, execution_id: str, search_engine: Literal["google", "bing"], search: str) -> str:
+def _dispatch_search_scrape(
+    *,
+    execution_id: str,
+    search_engine: Literal["google", "bing"],
+    search: str,
+) -> str:
     url_template = GOOGLE_SEARCH_URL if search_engine == "google" else BING_SEARCH_URL
     search_url = url_template.format(query=quote_plus(search))
 
@@ -188,7 +207,8 @@ def _dispatch_search_scrape(*, execution_id: str, search_engine: Literal["google
         use_proxy=True,
         use_headless=False,
         use_cache=False,
-        max_retry=1,
+        max_retry=3,
+        min_markdown_length=200,
         priority=priority,
     )
     logger.info("graph.search.dispatched", extra={"engine": search_engine, "query": search})
@@ -223,29 +243,29 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
 
         try:
             result = get_task_result(task_id, BrowserScrapeResult)
-            markdown = result.markdown.strip()
+            captcha_solved = any(c.status == ChallengeStatus.SOLVED for c in result.challenges)
+            state.search_attempts.append(
+                SearchStats(
+                    engine=state.search_engine,
+                    url=result.url,
+                    duration_sec=result.duration_sec,
+                    proxy_used=result.proxy_used,
+                    cdp_used=result.cdp_used,
+                    captcha_solved=captcha_solved,
+                )
+            )
             html = result.html
         except Exception as e:
             logger.warning("graph.search.scrape_failed", extra={"engine": state.search_engine, "error": str(e)})
-            markdown = None
-            html = ""
-
-        if not markdown or len(markdown) < 200:
-            if state.search_engine == "bing":
-                logger.info("graph.search.fallback_to_google")
-                state.search_engine = "google"
+            if state.search_engine == "google":
+                logger.info("graph.search.fallback_to_bing")
+                state.search_engine = "bing"
                 state.search_task_id = None
                 return SearchNode()
             logger.error("graph.search.both_failed", extra={"query": state.search})
             return End(ScrapeOutput(scrapes=[]))
 
-        # Parse search results with LLM — pass HTML so it can extract href links
-        try:
-            search_results = await parse_search_results(html or markdown)
-        except Exception as e:
-            logger.error("graph.search.parse_failed", extra={"error": str(e)})
-            return End(ScrapeOutput(scrapes=[]))
-
+        search_results = parse_search_html(html, engine=state.search_engine)
         urls = [r.url for r in search_results[: state.search_limit]]
         if not urls:
             logger.warning("graph.search.no_results", extra={"query": state.search})
@@ -358,9 +378,13 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
         )
 
         for _, batch in batch_results:
+            per_url_secs = round(batch.elapsed_secs / len(batch.urls), 2) if batch.elapsed_secs and batch.urls else None
             for i, input_url in enumerate(batch.urls):
-                if i < len(batch.results):
-                    state.extraction_results_by_url[input_url] = batch.results[i].result
+                result_data = batch.results[i].result if i < len(batch.results) else None
+                state.extraction_results_by_url[input_url] = ExtractionResult(
+                    data=result_data,
+                    duration_sec=per_url_secs,
+                )
             state.ai_usage.add(batch.usage)
 
         state.current_node_progress = state.extracts.progress_pct
@@ -378,9 +402,11 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
 
 def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
     scrape_data = state.scrape_results_by_url.get(url)
+    extraction = state.extraction_results_by_url.get(url)
     stats = (
         ScrapeItemStats(
-            duration_sec=scrape_data.duration_sec,
+            scrape_duration_sec=scrape_data.duration_sec,
+            extraction_duration_sec=extraction.duration_sec if extraction else None,
             proxy_used=scrape_data.proxy_used,
             headless_used=scrape_data.headless_used,
             cdp_used=scrape_data.cdp_used,
@@ -393,7 +419,7 @@ def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
     return ScrapeResponseItem(
         url=url,
         markdown=state.scraped_content.get(url),
-        extraction=state.extraction_results_by_url.get(url),
+        extraction=extraction.data if extraction else None,
         stats=stats,
     )
 
@@ -411,6 +437,7 @@ def _build_output(state: ScrapeState) -> ScrapeOutput:
     return ScrapeOutput(
         search=search_results,
         scrapes=scrapes,
+        search_stats=state.search_attempts,
         ai_usage=state.ai_usage if state.ai_usage.by_model else None,
     )
 

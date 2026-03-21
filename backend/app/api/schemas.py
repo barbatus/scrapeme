@@ -35,10 +35,12 @@ class ScrapeResponse(BaseModel):
     execution_id: str
     data: ScrapeResultResponse | None = None
     error: str | None = None
+    elapsed_sec: float | None = None
 
 
 class ScrapeItemStatsResponse(BaseModel):
-    duration_sec: float | None = None
+    scrape_duration_sec: float | None = None
+    extraction_duration_sec: float | None = None
     proxy_used: bool = False
     cdp_used: bool = False
     captcha_solved: bool = False
@@ -52,9 +54,22 @@ class ScrapeResponseItemResponse(BaseModel):
     stats: ScrapeItemStatsResponse | None = None
 
 
+class AIUsageResponse(BaseModel):
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+
+
+class SearchStatsResponse(BaseModel):
+    engine_used: str
+    duration_sec: float | None = None
+
+
 class ScrapeResultResponse(BaseModel):
     search: list[ScrapeResponseItemResponse] | None = None
     scrapes: list[ScrapeResponseItemResponse]
+    search_stats: SearchStatsResponse | None = None
+    ai_usage: AIUsageResponse | None = None
 
 
 class ExecutionStatusResponse(BaseModel):
@@ -63,4 +78,4 @@ class ExecutionStatusResponse(BaseModel):
     progress: int = 0
     result: ScrapeResultResponse | None = None
     error: str | None = None
-    elapsed_secs: float | None = None
+    elapsed_sec: float | None = None
