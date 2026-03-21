@@ -43,6 +43,7 @@ class ScrapeItemStatsResponse(BaseModel):
     extraction_duration_sec: float | None = None
     proxy_used: bool = False
     cdp_used: bool = False
+    cached: bool = False
     captcha_solved: bool = False
 
 

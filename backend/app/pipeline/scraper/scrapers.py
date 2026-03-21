@@ -267,7 +267,7 @@ class ScraperConfig:
     use_cdp: bool = False
     skip_cdp: bool = False
     timeout: int = 10
-    wait_dom_sec: int = 5
+    wait_dom_sec: int = 3
     browser_state: dict[str, object] | None = None  # Playwright storage_state
 
     def copy_with(

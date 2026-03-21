@@ -79,6 +79,7 @@ class ExtractionResult(BaseModel):
 class PhaseProgress(BaseModel):
     batch_task_ids: set[str] = Field(default_factory=set)
     task_urls: dict[str, list[str]] = Field(default_factory=dict)
+    cached_task_ids: set[str] = Field(default_factory=set)
     done: set[BatchStatus] = Field(default_factory=set)
     started_at: float = 0.0
     elapsed_mins: float | None = None
@@ -294,10 +295,14 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
 
         priority = _get_task_priority(state.execution_id)
 
+        cached_task_ids: set[str] = set()
         for url in state.urls:
             task_id = enqueue_scrape(url, use_proxy=state.use_proxy, use_cache=state.use_cache, priority=priority)
+            if state.use_cache and is_task_ready(task_id):
+                cached_task_ids.add(task_id)
             state.scrapes.batch_task_ids.add(task_id)
             state.scrapes.task_urls[task_id] = [url]
+        state.scrapes.cached_task_ids = cached_task_ids
 
         state.scrapes.started_at = time.time()
         state.current_node_progress = 100
@@ -337,13 +342,16 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
         for batch_status in state.scrapes.done:
             result = result_by_task.get(batch_status.task_id)
             if result:
+                if batch_status.task_id in state.scrapes.cached_task_ids:
+                    result.cached = True
                 state.scrape_results_by_url[result.url] = result
                 if result.original_url:
                     state.scrape_results_by_url[result.original_url] = result
             elif batch_status.status == "failed" and batch_status.error_message:
                 for url in batch_status.urls:
                     state.scrape_results_by_url[url] = BrowserScrapeResult(
-                        url=url, error=batch_status.error_message,
+                        url=url,
+                        error=batch_status.error_message,
                     )
 
         scrapes_done = len(state.scrapes.done) == len(state.scrapes.batch_task_ids)
@@ -431,6 +439,11 @@ def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
     extraction = state.extraction_results_by_url.get(url)
     stats = (
         ScrapeItemStats(
+            cached=scrape_data.cached,
+            extraction_duration_sec=extraction.duration_sec if extraction else None,
+        )
+        if scrape_data and scrape_data.cached
+        else ScrapeItemStats(
             scrape_duration_sec=scrape_data.duration_sec,
             extraction_duration_sec=extraction.duration_sec if extraction else None,
             proxy_used=scrape_data.proxy_used,

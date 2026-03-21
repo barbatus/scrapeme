@@ -39,6 +39,7 @@ def _to_response_item(item: ScrapeResponseItem) -> ScrapeResponseItemResponse:
             extraction_duration_sec=item.stats.extraction_duration_sec,
             proxy_used=item.stats.proxy_used,
             cdp_used=item.stats.cdp_used,
+            cached=item.stats.cached,
             captcha_solved=item.stats.captcha_solved,
         )
         if item.stats

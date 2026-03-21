@@ -28,6 +28,7 @@ class BrowserScrapeResult(BaseModel):
     proxy_used: bool = False
     headless_used: bool = True
     cdp_used: bool = False
+    cached: bool = False
     attempts: int = 0
     challenges: list[ChallengeResultItem] = []
     error: str | None = None
