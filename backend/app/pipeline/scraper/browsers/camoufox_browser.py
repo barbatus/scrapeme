@@ -1,28 +1,87 @@
+"""Pool of Camoufox browser instances."""
+
 from __future__ import annotations
 
 import asyncio
+import logging
+import os
 import platform
-import time
+import subprocess
+from collections.abc import Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING, Any, TypedDict
+
+import psutil
+from browserforge.fingerprints import Screen
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
 
-import hrequests
+    from playwright._impl._api_structures import SetCookieParam
+    from playwright.async_api import Browser, BrowserContext, StorageState
+
 from camoufox.async_api import AsyncNewBrowser
-from hrequests import BrowserSession
 from hrequests.browser.engine import BrowserEngine, assert_browser
-from hrequests.browser.firefox import FirefoxBrowserClient
+from hrequests.browser.proxy import Proxy
 from hrequests.proxies import evomi
 
-from app.pipeline.scraper.browsers import BlockingRoutesMixin
+from .page_session import BrowserPageSession
+
+logger = logging.getLogger(__name__)
+
+OS_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
+POOL_SIZE = 4
+MAX_TOTAL_MEMORY_MB = 4500
+MB = 1024 * 1024
+
+
+@dataclass
+class BrowserMemory:
+    rss_mb: float
+    uss_mb: float | None = None
+    pss_mb: float | None = None
+
+
+def get_process_tree_memory(pid: int) -> BrowserMemory:
+    """Return memory for a browser root process + all descendants."""
+    try:
+        root = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return BrowserMemory(rss_mb=0.0)
+
+    procs = [root] + root.children(recursive=True)
+    rss = 0
+    uss = 0
+    pss = 0
+    uss_seen = False
+    pss_seen = False
+
+    for proc in procs:
+        try:
+            rss += proc.memory_info().rss
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+        try:
+            full = proc.memory_full_info()
+            if hasattr(full, "uss"):
+                uss += getattr(full, "uss", 0) or 0
+                uss_seen = True
+            if hasattr(full, "pss"):
+                pss += getattr(full, "pss", 0) or 0
+                pss_seen = True
+        except (psutil.AccessDenied, psutil.NoSuchProcess, AttributeError):
+            pass
+
+    return BrowserMemory(
+        rss_mb=rss / MB,
+        uss_mb=(uss / MB) if uss_seen else None,
+        pss_mb=(pss / MB) if pss_seen else None,
+    )
 
 
 class _DaemonEngine(BrowserEngine):
-    """BrowserEngine whose thread is daemonic — won't block process exit."""
-
     def __init__(self, browser_type: str = "firefox") -> None:
         assert_browser(browser_type)
         self.browser_type = browser_type
@@ -41,143 +100,214 @@ class _DaemonEngine(BrowserEngine):
         if not self.thread.is_alive():
             return
         with self.running_futures_lock:
-            for future in self.running_futures:
-                if not future.done():
-                    future.cancel()
+            for f in self.running_futures:
+                if not f.done():
+                    f.cancel()
         with suppress(Exception):
-            self.playwright._connection._transport._proc.kill()  # type: ignore[attr-defined]
+            proc = self.playwright._connection._transport._proc  # type: ignore[attr-defined]
+            import signal
+
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(timeout=5)
 
 
-class _StatefulFirefoxClient(FirefoxBrowserClient):
-    """FirefoxBrowserClient that passes storage_state to new_context."""
+class BrowserInstance:
+    """One camoufox browser. Tracks its Firefox PID for memory monitoring."""
 
-    def __init__(self, browser_state: dict[str, Any] | None = None, **kwargs: Any) -> None:
-        self._browser_state = browser_state
-        super().__init__(**kwargs)
+    def __init__(
+        self,
+        engine: _DaemonEngine,
+        launch_options: dict[str, object],
+        proxy: Proxy | None,
+    ) -> None:
+        self.engine = engine
+        self._proxy = proxy
+        self._launch_options = launch_options
+        self._browser: Browser | None = None
+        self.pid: int | None = None
+        self.use_count: int = 0
 
-    async def _start_context(self, **launch_args: Any) -> Any:
-        launch_args.pop("browser_state", None)
-        browser = await AsyncNewBrowser(  # type: ignore[call-overload]
+        # Snapshot PIDs before launch
+        before = self.camoufox_pids()
+
+        engine.start_event.wait()
+        future = asyncio.run_coroutine_threadsafe(self._start(), engine.loop)
+        future.result()
+
+        # Find the new main Firefox PID
+        after = self.camoufox_pids()
+        new_pids = after - before
+        if new_pids:
+            self.pid = new_pids.pop()
+
+    @staticmethod
+    def camoufox_pids() -> set[int]:
+        try:
+            r = subprocess.run(
+                ["pgrep", "-f", "camoufox.*-juggler-pipe"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            return {int(p) for p in r.stdout.strip().split() if p}
+        except Exception:
+            return set()
+
+    async def _start(self) -> None:
+        os_name = OS_MAP.get(platform.system(), "linux")
+        proxy_pw = self._proxy.to_playwright() if self._proxy else None
+        self._browser = await AsyncNewBrowser(  # type: ignore[call-overload]
             self.engine.playwright,
-            geoip=launch_args.get("geoip", bool(self.proxy)),
-            proxy=self.proxy,
-            ff_version=launch_args.pop("version", None),
+            os=os_name,
             i_know_what_im_doing=True,
-            **launch_args,
-        )
-        self.main_browser = browser
-        return await browser.new_context(
-            ignore_https_errors=not self.verify,
-            storage_state=self._browser_state,
+            proxy=proxy_pw,
+            **self._launch_options,
         )
 
+    async def async_new_page(self) -> BrowserPageSession:
+        if self._browser is None:
+            raise RuntimeError("Browser not started")
+        ctx = await self._browser.new_context(
+            ignore_https_errors=True, extra_http_headers={"accept-encoding": "identity"}
+        )
+        page = await ctx.new_page()
+        return BrowserPageSession(page, ctx, browser=self)
 
-class CamoufoxSession(BlockingRoutesMixin, BrowserSession):
-    """BrowserSession subclass with storage_state support and route blocking."""
+    def memory(self) -> BrowserMemory:
+        """Get memory of this browser's process tree."""
+        if not self.pid:
+            return BrowserMemory(rss_mb=0.0)
+        return get_process_tree_memory(self.pid)
 
-    _browser_state: dict[str, Any] | None = None
-    _block_resources: bool = True
+    async def async_stop(self) -> None:
+        if self._browser:
+            with suppress(Exception):
+                await self._browser.close()
+            self._browser = None
+
+
+class CamoufoxBrowserPool:
+    """Async pool of browser instances."""
 
     def __init__(
         self,
         *,
-        browser_state: dict[str, Any] | None = None,
-        block_resources: bool = True,
-        **kwargs: Any,
+        proxy_auth: ProxyAuth | None = None,
+        use_headless: bool = False,
+        browser_state: StorageState | None = None,
+        pool_size: int = POOL_SIZE,
     ) -> None:
+        self._pool: asyncio.Queue[BrowserInstance] = asyncio.Queue()
+        self._pool_size = pool_size
         self._browser_state = browser_state
-        self._block_resources = block_resources
-        super().__init__(**kwargs)
 
-    def inject_cookies(self, cookies: list[dict[str, object]]) -> None:
-        if self.context:
-            self.context.add_cookies(cookies)
+        headless: bool | str = use_headless
+        if platform.system() == "Linux" and not use_headless:
+            headless = "virtual"
 
-    def goto(
-        self,
-        url: str,
-        *,
-        timeout: float = 180_000,
-        wait_until: str = "domcontentloaded",
-        **kwargs: object,
-    ) -> object:
-        if self._block_resources:
-            self._install_blocking_routes(self.context, url)
-        resp = self.page.goto(url, timeout=timeout, wait_until=wait_until)
-        self.status_code = resp.status
-        return resp
-
-    def start(self) -> None:
-        asyncio.run(self.__start_session())
-
-    async def __start_session(self) -> None:
-        proxy = self.proxy.to_playwright() if self.proxy else None
-        client = await _StatefulFirefoxClient(
-            browser_state=self._browser_state,
-            engine=self.engine,
-            proxy=proxy,
-            verify=self.verify,
-            **self.launch_options,
+        self._proxy: Proxy | None = (
+            Proxy.from_url(str(evomi.ResidentialProxy(username=proxy_auth["username"], key=proxy_auth["key"])))
+            if proxy_auth
+            else None
         )
-        self.client = client
-        self.context = client.context
-        self.page = client.new_page()
+        self._launch_options: dict[str, object] = {
+            "headless": headless,
+            "humanize": 2.0,
+            "locale": ["en-US"],
+            "enable_cache": False,
+            "block_images": True,
+            "screen": Screen(max_width=1920, max_height=1080),
+        }
+        self._closed = False
+        self._engine = _DaemonEngine()
 
-    def mouse_hold(self, x: float, y: float, duration: float = 10) -> None:
-        mouse = object.__getattribute__(self.page, "_obj").mouse
+        for _ in range(pool_size):
+            self._pool.put_nowait(self._create_browser())
 
-        async def _press() -> None:
-            await mouse.move(x, y)
-            await mouse.down()
+    def _create_browser(self) -> BrowserInstance:
+        return BrowserInstance(self._engine, self._launch_options, self._proxy)
 
-        async def _release() -> None:
-            await mouse.up()
+    async def async_new_page(self, *, use_proxy: bool = False) -> BrowserPageSession:
+        browser = await self._pool.get()
+        try:
+            return await browser.async_new_page()
+        except Exception:
+            with suppress(Exception):
+                await browser.async_stop()
+            self._pool.put_nowait(self._create_browser())
+            raise
 
-        self.engine.execute(_press)
-        time.sleep(duration)
-        self.engine.execute(_release)
+    async def async_release_page(self, page: BrowserPageSession) -> None:
+        """Close page+context, return browser to pool. Recycle all if over memory limit."""
+        await page.close()
+        if page.browser is not None:
+            self._pool.put_nowait(page.browser)
+
+        total_mb = await asyncio.to_thread(self._total_memory_mb)
+        if total_mb > MAX_TOTAL_MEMORY_MB:
+            logger.info("browser_pool.recycling_all", extra={"total_mb": round(total_mb)})
+            await self._recycle_all()
+
+    def _total_memory_mb(self) -> float:
+        """Sum RSS of all browser instances via psutil."""
+        try:
+            pids = BrowserInstance.camoufox_pids()
+            total = 0.0
+            for pid in pids:
+                mem = get_process_tree_memory(pid)
+                total += mem.rss_mb
+            return total
+        except Exception:
+            return 0.0
+
+    async def _recycle_all(self) -> None:
+        browsers: list[BrowserInstance] = []
+        while not self._pool.empty():
+            try:
+                browsers.append(self._pool.get_nowait())
+            except Exception:
+                break
+        for b in browsers:
+            await b.async_stop()
+        for _ in range(self._pool_size):
+            self._pool.put_nowait(self._create_browser())
+
+    def execute(self, coro: Any) -> Any:
+        self._engine.start_event.wait()
+        future = asyncio.run_coroutine_threadsafe(coro, self._engine.loop)
+        return future.result()
+
+    def inject_cookies(self, cookies: Sequence[SetCookieParam]) -> None:
+        pass
+
+    @property
+    def context(self) -> BrowserContext | None:
+        return None
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+
+        async def close_all() -> None:
+            while not self._pool.empty():
+                with suppress(Exception):
+                    browser = self._pool.get_nowait()
+                    await browser.async_stop()
+
+        with suppress(Exception):
+            future = asyncio.run_coroutine_threadsafe(close_all(), self._engine.loop)
+            future.result(timeout=10)
+        self._engine.stop()
+
+    def __del__(self) -> None:
+        self.close()
 
 
 class ProxyAuth(TypedDict):
     username: str
     key: str
-
-
-def get_camoufox_session(
-    *,
-    proxy_auth: ProxyAuth | None = None,
-    use_headless: bool = False,
-    browser_state: dict[str, object] | None = None,
-    block_resources: bool = False,
-) -> CamoufoxSession:
-    """Create a new Camoufox browser session.
-
-    When browser_state is provided, creates the context with storage_state
-    to restore cookies + localStorage from a previous session.
-    """
-    engine = _DaemonEngine()
-    session = hrequests.firefox.Session(timeout=30)
-    headless: bool | str = use_headless
-    if platform.system() == "Linux" and not use_headless:
-        headless = "virtual"
-
-    return CamoufoxSession(
-        engine=engine,
-        session=session,
-        mock_human=True,
-        headless=headless,
-        humanize=True,
-        locale=["en-US"],
-        enable_cache=True,
-        block_images=block_resources,
-        block_resources=block_resources,
-        browser_state=browser_state,
-        proxy=evomi.ResidentialProxy(
-            username=proxy_auth["username"],
-            key=proxy_auth["key"],
-        )
-        if proxy_auth
-        else None,
-    )

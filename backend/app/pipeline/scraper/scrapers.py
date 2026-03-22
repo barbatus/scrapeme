@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import hrequests
-from hrequests import BrowserSession
 from markdownify import markdownify as md
 
-from app.pipeline.scraper.browsers.cdp_session import CDPSession
-from app.pipeline.scraper.browsers.get_session import close_cached_session, get_session
+from app.pipeline.scraper.browsers.get_session import BrowserSession
+
+if TYPE_CHECKING:
+    from playwright.async_api import StorageState
+from app.pipeline.scraper.browsers.page_session import BrowserPageSession
 from app.pipeline.scraper.exceptions import BotDetectedException
 from app.pipeline.scraper.helpers import ScrapeStats
 from app.pipeline.scraper.solvers import (
@@ -44,7 +47,20 @@ class ScrapeResultBrowser:
     markdown: str
     html: str
     stats: ScrapeStats
-    browser_state: dict[str, object] | None = None
+    browser_state: StorageState | None = None
+
+
+async def _get_storage_state(page: BrowserPageSession) -> StorageState | None:
+    """Extract browser storage state (cookies + localStorage) from the page context."""
+    try:
+        ctx = page._context
+        if ctx is not None and hasattr(ctx, "storage_state"):
+            result = await ctx.storage_state()
+            if isinstance(result, dict):
+                return result
+    except Exception:
+        pass
+    return None
 
 
 def parse_domain(url: str) -> str:
@@ -58,66 +74,36 @@ def html_to_markdown(html: str) -> str:
     return text.strip()
 
 
-def _get_storage_state(
-    page: BrowserSession | CDPSession,
-) -> dict[str, object] | None:
-    """Extract browser storage state (cookies + localStorage) from any page session."""
-    try:
-        ctx = getattr(page, "context", None)
-        if ctx is not None and hasattr(ctx, "storage_state"):
-            result = ctx.storage_state()
-            if isinstance(result, dict):
-                return result
-    except Exception:
-        pass
-    return None
-
-
-def scrape_md(
+async def scrape_md(
     *,
     config: ScraperConfig,
+    browser: BrowserSession,
     retry_attempt: int = 0,
-    on_heartbeat: Callable[[], None] | None = lambda: None,
     on_validate: Callable[[str], None] | None = None,
     start_time: float | None = None,
 ) -> ScrapeResultBrowser:
-    """Scrape a page to markdown with automatic retry and proxy escalation."""
-    page: BrowserSession | CDPSession | None = None
+    start_time = start_time or monotonic()
+
+    page: BrowserPageSession | None = None
     try:
-        if on_heartbeat:
-            on_heartbeat()
-
         logger.info("scrape.start", extra={"url": config.url, "retry_attempt": retry_attempt})
-        start_time = start_time or monotonic()
 
-        page = get_session(
-            use_proxy=config.use_proxy,
-            use_headless=config.use_headless,
-            use_cdp=config.use_cdp,
-            browser_state=config.browser_state,
-        )
+        page = await browser.async_new_page(use_proxy=config.use_proxy)
 
-        timeout_ms = config.timeout * 1000
-        page.goto(config.url, wait_until="domcontentloaded", timeout=timeout_ms)
-        time.sleep(config.wait_dom_sec)
+        await page.goto(config.url, wait_until="domcontentloaded")
+        await asyncio.sleep(config.wait_dom_sec)
 
-        url: str = page.evaluate("window.location.href;")
-
-        if on_heartbeat:
-            on_heartbeat()
+        url = str(await page.evaluate("window.location.href;"))
 
         domain = parse_domain(url)
 
         # Handle cookie consent
-        accept_all_cookies(page, domain=domain)
-
-        if on_heartbeat:
-            on_heartbeat()
+        await accept_all_cookies(page, domain=domain)
 
         # Handle bot protection
-        challenges = solve_challenges(page, url=url, domain=domain)
+        challenges = await solve_challenges(page, url=url, domain=domain)
 
-        html = page.content
+        html = await page.get_content()
         markdown = html_to_markdown(html)
 
         duration = round(monotonic() - start_time, 2)
@@ -128,19 +114,20 @@ def scrape_md(
             challenges=challenges,
         )
 
-        blocked = detect_bot(page)
+        blocked = await detect_bot(page)
         if blocked:
             raise BotDetectedException(
                 config.url,
                 f"Bot detected: {blocked}",
                 stats,
-                escalate_to_cdp=True,
+                config=config,
             )
 
         if on_validate:
             on_validate(markdown)
 
-        browser_state: dict[str, object] | None = _get_storage_state(page)
+        browser_state = await _get_storage_state(page)
+        await browser.async_release_page(page)
 
         logger.info("scrape.success", extra={"url": url, "duration_sec": duration})
 
@@ -160,10 +147,8 @@ def scrape_md(
         )
 
     except Exception as e:
-        close_cached_session()
-
-        if on_heartbeat:
-            on_heartbeat()
+        if page:
+            await browser.async_release_page(page)
 
         if retry_attempt >= config.max_retry:
             logger.exception(
@@ -173,35 +158,26 @@ def scrape_md(
             raise
 
         is_bot_detected = isinstance(e, BotDetectedException)
-
         if not is_bot_detected:
             raise
 
         use_proxy = True
-        # If headless failed, fall back to virtual display (harder to detect)
         use_headless = False if config.use_headless else config.use_headless
-        # Escalate to CDP immediately if captcha failed, or after max retry
-        force_cdp = e.escalate_to_cdp if isinstance(e, BotDetectedException) else False
-        use_cdp = not config.skip_cdp and (
-            config.use_cdp or force_cdp or (retry_attempt >= config.max_retry and config.use_proxy)
-        )
+        new_config = config.copy_with(use_proxy=use_proxy, use_headless=use_headless)
 
-        new_config = config.copy_with(use_proxy=use_proxy, use_headless=use_headless, use_cdp=use_cdp)
         logger.warning(
             "scrape.retry",
             extra={
                 "url": config.url,
                 "retry_attempt": retry_attempt + 1,
                 "error": str(e),
-                "use_proxy": use_proxy,
-                "use_headless": use_headless,
-                "use_cdp": use_cdp,
             },
         )
-        return scrape_md(
+
+        return await scrape_md(
             config=new_config,
+            browser=browser,
             retry_attempt=retry_attempt + 1,
-            on_heartbeat=on_heartbeat,
             on_validate=on_validate,
             start_time=start_time,
         )
@@ -268,7 +244,7 @@ class ScraperConfig:
     skip_cdp: bool = False
     timeout: int = 10
     wait_dom_sec: int = 3
-    browser_state: dict[str, object] | None = None  # Playwright storage_state
+    browser_state: dict[str, object] | None = None
 
     def copy_with(
         self,

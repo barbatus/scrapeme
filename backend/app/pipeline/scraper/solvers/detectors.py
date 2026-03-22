@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
-import time
 from typing import TYPE_CHECKING
 
+from markdownify import markdownify as md
+
 if TYPE_CHECKING:
+    from hrequests.parser import Element
+
     from app.pipeline.scraper.helpers import PageSession
 
 logger = logging.getLogger(__name__)
@@ -43,17 +47,16 @@ CHECK_BOT_RE: re.Pattern[str] = re.compile(
 )
 
 
-def detect_bot(page: PageSession) -> re.Match[str] | None:
+async def detect_bot(page: PageSession) -> re.Match[str] | None:
     """Check page content for common bot detection patterns."""
-    from markdownify import markdownify as md
 
-    content = md(page.content)
+    content = md(await page.get_content())
     return CHECK_BOT_RE.search(content)
 
 
-def detect_captcha(page: PageSession) -> str | None:
+async def detect_captcha(page: PageSession) -> str | None:
     """Detect reCAPTCHA v2 (standard or enterprise) or hCaptcha on the page."""
-    html = page.content.lower()
+    html = (await page.get_content()).lower()
     if "recaptcha/enterprise" in html:
         return "recaptcha_v2_enterprise"
     if "recaptcha" in html or "g-recaptcha" in html:
@@ -63,22 +66,22 @@ def detect_captcha(page: PageSession) -> str | None:
     return None
 
 
-def detect_press_and_hold(page: PageSession) -> object | None:
+async def detect_press_and_hold(page: PageSession) -> Element | None:
     """Check if the page has a press-and-hold bot challenge."""
-    for el in page.find_all("iframe"):
+    for el in await page.find_all("iframe"):
         if "human verification challenge" in (el.attrs.get("title") or "").casefold():
             return el.parent
     return None
 
 
-def accept_all_cookies(page: PageSession, *, domain: str) -> None:
+async def accept_all_cookies(page: PageSession, *, domain: str) -> None:
     """Find and click cookie consent buttons on the page."""
-    buttons = page.find_all("button, input, a")
+    buttons = await page.find_all("button, input, a")
     logger.debug("scrape_helpers.accepting_cookies", extra={"domain": domain})
     for el in buttons:
         txt = (el.text or el.attrs.get("value") or "").strip()
         if ACCEPT_RE.search(txt):
             logger.info("scrape_helpers.cookie_accepted", extra={"domain": domain})
-            el.click()
-            time.sleep(3)
+            await page.click(el.css_path)
+            await asyncio.sleep(3)
             break

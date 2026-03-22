@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.pipeline.scraper.helpers import ScrapeStats
+    from app.pipeline.scraper.scrapers import ScraperConfig
 
 
 class ScraperException(Exception):
@@ -22,11 +23,11 @@ class BotDetectedException(ScraperException):
         reason: str,
         stats: ScrapeStats | None = None,
         *,
-        escalate_to_cdp: bool = False,
+        config: ScraperConfig,
     ) -> None:
         super().__init__(f"Bot detected on {url}: {reason}")
         self.stats = stats
-        self.escalate_to_cdp = escalate_to_cdp
+        self.config = config
 
 
 class CaptchaSolveException(ScraperException):

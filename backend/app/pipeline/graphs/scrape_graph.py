@@ -32,12 +32,13 @@ from app.db.models import (
 )
 from app.pipeline.agents.extractor import compute_extraction_batches
 from app.pipeline.llm import ModelEnum
-from app.pipeline.scrape_tasks import BrowserScrapeResult
+from app.pipeline.scrape_tasks import BatchScrapeResult, BrowserScrapeResult
 from app.pipeline.search import parse_search_html
 from app.pipeline.tasks import BatchExtractionResult
 from app.pipeline.tools import (
     enqueue_batch_extraction,
     enqueue_scrape,
+    enqueue_scrape_batch,
     get_task_result,
     is_task_ready,
 )
@@ -247,7 +248,8 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
             return SearchNode()
 
         try:
-            result = get_task_result(task_id, BrowserScrapeResult)
+            batch = get_task_result(task_id, BatchScrapeResult)
+            result = batch.results[0]
             captcha_solved = any(c.status == ChallengeStatus.SOLVED for c in result.challenges)
             state.search_attempts.append(
                 SearchStats(
@@ -283,8 +285,11 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
         return DispatchScrape()
 
 
+SCRAPE_BATCH_SIZE: int = 4
+
+
 class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
-    """Enqueue scrape tasks for all URLs."""
+    """Enqueue scrape tasks for batches of URLs (up to SCRAPE_BATCH_SIZE per task)."""
 
     async def run(self, ctx: GraphRunContext[ScrapeState]) -> DrainScrapeAndDispatchExtract | End[ScrapeOutput]:
         state = ctx.state
@@ -293,24 +298,29 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
             logger.info("graph.dispatch_scrape.already_dispatched", extra={"count": len(state.scrapes.batch_task_ids)})
             return DrainScrapeAndDispatchExtract()
 
+        if not state.urls:
+            return End(ScrapeOutput(scrapes=[]))
+
         priority = _get_task_priority(state.execution_id)
 
-        cached_task_ids: set[str] = set()
-        for url in state.urls:
-            task_id = enqueue_scrape(url, use_proxy=state.use_proxy, use_cache=state.use_cache, priority=priority)
-            if state.use_cache and is_task_ready(task_id):
-                cached_task_ids.add(task_id)
+        # Batch URLs into groups of SCRAPE_BATCH_SIZE
+        for i in range(0, len(state.urls), SCRAPE_BATCH_SIZE):
+            batch_urls = state.urls[i : i + SCRAPE_BATCH_SIZE]
+            task_id = enqueue_scrape_batch(
+                batch_urls,
+                use_proxy=state.use_proxy,
+                priority=priority,
+            )
             state.scrapes.batch_task_ids.add(task_id)
-            state.scrapes.task_urls[task_id] = [url]
-        state.scrapes.cached_task_ids = cached_task_ids
+            state.scrapes.task_urls[task_id] = batch_urls
 
         state.scrapes.started_at = time.time()
         state.current_node_progress = 100
         state.update_progress(0)
-        logger.info("graph.dispatch_scrape.dispatched", extra={"count": len(state.scrapes.batch_task_ids)})
-
-        if not state.urls:
-            return End(ScrapeOutput(scrapes=[]))
+        logger.info(
+            "graph.dispatch_scrape.dispatched",
+            extra={"batches": len(state.scrapes.batch_task_ids), "urls": len(state.urls)},
+        )
 
         return DrainScrapeAndDispatchExtract()
 
@@ -329,24 +339,23 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
     ) -> DrainScrapeAndDispatchExtract | WaitExtract | End[ScrapeOutput]:
         state = ctx.state
 
-        # 1. Drain completed scrapes
-        scrape_results = drain_tasks(
+        # 1. Drain completed scrape batches
+        scrape_batches = drain_tasks(
             step=state.scrapes,
-            result_type=BrowserScrapeResult,
+            result_type=BatchScrapeResult,
             log_prefix="graph.drain_scrapes",
             timeout_sec=DRAIN_TIMEOUT_SEC,
         )
 
-        result_by_task = {task_id: result for task_id, result in scrape_results}
+        batch_by_task = {task_id: batch for task_id, batch in scrape_batches}
 
         for batch_status in state.scrapes.done:
-            result = result_by_task.get(batch_status.task_id)
-            if result:
-                if batch_status.task_id in state.scrapes.cached_task_ids:
-                    result.cached = True
-                state.scrape_results_by_url[result.url] = result
-                if result.original_url:
-                    state.scrape_results_by_url[result.original_url] = result
+            batch = batch_by_task.get(batch_status.task_id)
+            if batch:
+                for result in batch.results:
+                    state.scrape_results_by_url[result.url] = result
+                    if result.original_url:
+                        state.scrape_results_by_url[result.original_url] = result
             elif batch_status.status == "failed" and batch_status.error_message:
                 for url in batch_status.urls:
                     state.scrape_results_by_url[url] = BrowserScrapeResult(
@@ -371,16 +380,16 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
         priority = _get_task_priority(state.execution_id)
         batches = compute_extraction_batches(state.scraped_content, models=state.models)
 
-        for batch in batches:
+        for extraction_batch in batches:
             task_id = enqueue_batch_extraction(
-                batch=batch,
+                batch=extraction_batch,
                 prompt=state.prompt,
                 schema=state.schema_json_,
                 models=state.models,
                 priority=priority,
             )
             state.extracts.batch_task_ids.add(task_id)
-            state.extracts.task_urls[task_id] = batch.urls
+            state.extracts.task_urls[task_id] = extraction_batch.urls
 
         state.extracts.started_at = time.time()
         logger.info(

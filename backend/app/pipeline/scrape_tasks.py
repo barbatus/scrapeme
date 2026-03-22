@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import asdict
 from time import monotonic
-from typing import Any
+from typing import Any, cast
 
 from celery import shared_task
 from pydantic import BaseModel
 
 from app.db.models.execution import ChallengeResultItem
 from app.metrics import observe_scrape
+from app.pipeline.scraper.browsers.get_session import get_camoufox
 from app.pipeline.scraper.exceptions import BotDetectedException
-from app.pipeline.scraper.scrapers import ScraperConfig, parse_domain, scrape_md
+from app.pipeline.scraper.helpers import ScrapeStats
+from app.pipeline.scraper.scrapers import (
+    ScraperConfig,
+    ScrapeResultBrowser,
+    parse_domain,
+    scrape_md,
+)
 from app.services.domain_state import DomainState, domain_state_service
 
 logger = logging.getLogger(__name__)
@@ -34,91 +43,149 @@ class BrowserScrapeResult(BaseModel):
     error: str | None = None
 
 
+class BatchScrapeResult(BaseModel):
+    results: list[BrowserScrapeResult]
+
+
 @shared_task(
-    name="app.pipeline.scrape_tasks.scrape_page",
+    name="app.pipeline.scrape_tasks.scrape_pages",
     bind=True,
-    max_retries=2,
 )
-def scrape_page(
+def scrape_pages(
     self: Any,
-    url: str,
+    urls: list[str],
     use_proxy: bool = False,
-    use_headless: bool = True,
+    use_headless: bool = False,
     max_retry: int = 3,
     skip_cdp: bool = False,
     min_markdown_length: int = 100,
-) -> dict[str, str | float | bool | int]:
-    domain = parse_domain(url)
-    start = monotonic()
+) -> dict[str, list[dict[str, Any]]]:
+    domains = [parse_domain(url) for url in urls]
+    domain_states = domain_state_service.load(*domains)
 
-    # Load previous domain state to skip trial-and-error escalation
-    domain_state = domain_state_service.load(domain)
-    if domain_state:
-        use_proxy = use_proxy or domain_state.proxy_used
-        use_headless = domain_state.headless_used
-        use_cdp = not skip_cdp and (domain_state.cdp_used and not domain_state.browser_state)
-        browser_state = domain_state.browser_state
-        logger.info(
-            f"Scraping {url} (from domain state: proxy={use_proxy}, headless={use_headless}, cdp={use_cdp})",
+    browser_pool = get_camoufox(use_headless=use_headless)
+
+    def make_config(url: str) -> ScraperConfig:
+        ds = domain_states.get(parse_domain(url))
+        return ScraperConfig(
+            url=url,
+            max_retry=max_retry,
+            use_proxy=use_proxy or (ds.proxy_used if ds else False),
+            use_headless=ds.headless_used if ds else use_headless,
+            use_cdp=False,
+            skip_cdp=skip_cdp,
+            browser_state=ds.browser_state if ds else None,
         )
-    else:
-        use_cdp = False
-        browser_state = None
-        logger.info(f"Scraping {url} (proxy={use_proxy}, headless={use_headless}, cdp={use_cdp})")
 
-    config = ScraperConfig(
-        url=url,
-        max_retry=max_retry,
-        use_proxy=use_proxy,
-        use_headless=use_headless,
-        use_cdp=use_cdp,
-        skip_cdp=skip_cdp,
-        browser_state=browser_state,
+    def validate(cfg: ScraperConfig) -> Callable[[str], None]:
+        def check(markdown: str) -> None:
+            if len(markdown) < min_markdown_length:
+                raise BotDetectedException(
+                    cfg.url, f"Markdown too short ({len(markdown)} < {min_markdown_length})", config=cfg
+                )
+
+        return check
+
+    def save_and_build_result(
+        url: str,
+        result: ScrapeResultBrowser,
+        prior_config: ScraperConfig | None = None,
+        prior_stats: ScrapeStats | None = None,
+    ) -> dict[str, Any]:
+        prior_duration = prior_stats.duration_sec if prior_stats else 0.0
+        total_duration = prior_duration + result.stats.duration_sec
+        domain = parse_domain(url)
+        observe_scrape(domain, total_duration, success=True)
+        domain_state_service.save(
+            domain,
+            DomainState(
+                proxy_used=result.stats.proxy_used,
+                headless_used=result.stats.headless_used,
+                cdp_used=result.stats.cdp_used,
+                browser_state=result.browser_state,
+            ),
+        )
+        return BrowserScrapeResult(
+            url=result.url,
+            original_url=url if result.url != url else None,
+            markdown=result.markdown,
+            html=result.html,
+            duration_sec=total_duration,
+            proxy_used=result.stats.proxy_used,
+            headless_used=result.stats.headless_used,
+            cdp_used=result.stats.cdp_used,
+            attempts=(prior_config.max_retry + 1 if prior_config else 0) + result.stats.attempts,
+            challenges=[ChallengeResultItem.model_validate(asdict(c)) for c in result.stats.challenges],
+        ).model_dump()
+
+    # Phase 1: scrape all URLs in parallel via browser pool
+    async def phase1() -> list[object]:
+        return list(
+            await asyncio.gather(
+                *[
+                    scrape_md(
+                        config=make_config(url),
+                        browser=browser_pool,
+                        on_validate=validate(make_config(url)),
+                        start_time=monotonic(),
+                    )
+                    for url in urls
+                ],
+                return_exceptions=True,
+            )
+        )
+
+    camoufox_gathered = cast(
+        list[ScrapeResultBrowser | BaseException],
+        browser_pool.execute(phase1()),
     )
 
-    def _validate_markdown(markdown: str) -> None:
-        if len(markdown) < min_markdown_length:
-            raise BotDetectedException(url, f"Markdown too short ({len(markdown)} < {min_markdown_length})")
+    # Build results, collect CDP retry candidates
+    results: list[dict[str, Any]] = [{}] * len(urls)
+    cdp_retries: list[tuple[int, BotDetectedException]] = []
 
-    try:
-        result = scrape_md(config=config, on_validate=_validate_markdown)
-    except Exception as e:
-        try:
-            self.retry(exc=e, countdown=0)
-        except self.MaxRetriesExceededError:
-            elapsed = round(monotonic() - start, 2)
-            logger.exception("scrape_page.failed", extra={"url": url, "error": str(e), "elapsed": elapsed})
-            observe_scrape(domain, elapsed, success=False)
-            return BrowserScrapeResult(
-                url=url,
-                duration_sec=elapsed,
-                proxy_used=use_proxy,
-                headless_used=use_headless,
-                cdp_used=use_cdp,
-                error=str(e),
-            ).model_dump()
+    for i, (url, r) in enumerate(zip(urls, camoufox_gathered)):
+        if isinstance(r, BotDetectedException) and not skip_cdp:
+            cdp_retries.append((i, r))
+        elif isinstance(r, BaseException):
+            results[i] = BrowserScrapeResult(url=url, error=str(r)).model_dump()
+        else:
+            results[i] = save_and_build_result(url, r)
 
-    elapsed = round(monotonic() - start, 2)
-    observe_scrape(domain, elapsed, success=True)
+    # Phase 2: retry bot-detected URLs on CDP
+    if cdp_retries and not skip_cdp:
+        from app.pipeline.scraper.browsers.get_session import get_cdp_pool
 
-    # Save domain state for future scrapes
-    new_state = DomainState(
-        proxy_used=result.stats.proxy_used,
-        headless_used=result.stats.headless_used,
-        cdp_used=result.stats.cdp_used,
-        browser_state=result.browser_state,
-    )
-    domain_state_service.save(domain, new_state)
+        logger.info("scrape_pages.cdp_escalation", extra={"count": len(cdp_retries)})
+        cdp_pool = get_cdp_pool()
 
-    return BrowserScrapeResult(
-        url=result.url,
-        original_url=url if result.url != url else None,
-        markdown=result.markdown,
-        html=result.html,
-        duration_sec=elapsed,
-        proxy_used=result.stats.proxy_used,
-        headless_used=result.stats.headless_used,
-        cdp_used=result.stats.cdp_used,
-        attempts=result.stats.attempts,
-        challenges=[ChallengeResultItem.model_validate(asdict(c)) for c in result.stats.challenges],
-    ).model_dump()
+        async def phase2() -> list[object]:
+            return list(
+                await asyncio.gather(
+                    *[
+                        scrape_md(
+                            config=exc.config.copy_with(use_proxy=True, use_cdp=True, max_retry=0),
+                            browser=cdp_pool,
+                            on_validate=validate(exc.config),
+                            start_time=monotonic(),
+                        )
+                        for _, exc in cdp_retries
+                    ],
+                    return_exceptions=True,
+                )
+            )
+
+        cdp_gathered = cast(list[ScrapeResultBrowser | BaseException], cdp_pool.execute(phase2()))
+
+        for (idx, exc), r in zip(cdp_retries, cdp_gathered):
+            if isinstance(r, BaseException):
+                results[idx] = BrowserScrapeResult(
+                    url=exc.config.url,
+                    error=str(r),
+                    cdp_used=True,
+                    attempts=exc.config.max_retry + 1,
+                ).model_dump()
+            else:
+                results[idx] = save_and_build_result(exc.config.url, r, prior_config=exc.config, prior_stats=exc.stats)
+
+    return {"results": results}

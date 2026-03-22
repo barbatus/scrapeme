@@ -2,90 +2,58 @@ from __future__ import annotations
 
 import logging
 from contextlib import suppress
+from typing import TYPE_CHECKING
 
-from hrequests import BrowserSession
+if TYPE_CHECKING:
+    from playwright.async_api import StorageState
 
-from app.pipeline.scraper.consent_cookies import CONSENT_COOKIES
 from app.settings import settings
 
-from .camoufox_browser import ProxyAuth, get_camoufox_session
-from .cdp_session import CDPSession
+from .camoufox_browser import CamoufoxBrowserPool, ProxyAuth
+from .cdp_session import CDPBrowserPool
 
 logger = logging.getLogger(__name__)
 
-# Per-process cached browser session (safe in prefork — one task at a time).
-_cached_session: BrowserSession | None = None
-_cached_headless: bool = False
+BrowserSession = CamoufoxBrowserPool | CDPBrowserPool
+
+_camoufox_pool: CamoufoxBrowserPool | None = None
+_cdp_pool: CDPBrowserPool | None = None
 
 
-def _is_session_alive(session: BrowserSession) -> bool:
-    try:
-        session.evaluate("1")
-        return True
-    except Exception:
-        return False
+def get_camoufox(
+    use_headless: bool = True,
+    browser_state: StorageState | None = None,
+) -> CamoufoxBrowserPool:
+    """Get or create the camoufox browser pool singleton."""
+    global _camoufox_pool
+    if _camoufox_pool is not None:
+        return _camoufox_pool
 
-
-def get_session(
-    use_proxy: bool = False,
-    use_headless: bool = False,
-    use_cdp: bool = False,
-    browser_state: dict[str, object] | None = None,
-    block_resources: bool = False,
-) -> BrowserSession | CDPSession:
-    """Get or reuse a cached Camoufox browser session, or a CDP session."""
-    global _cached_session, _cached_headless
-
-    if use_cdp and settings.cdp_url:
-        close_cached_session()
-        logger.info("browser.session.cdp")
-        return CDPSession(endpoint_url=settings.cdp_url)
-
-    # When browser_state is provided, always create a fresh session to apply it
-    if browser_state:
-        close_cached_session()
-
-    # Reuse cached session if alive and same headless mode.
-    if _cached_session is not None and _cached_headless == use_headless:
-        if _is_session_alive(_cached_session):
-            logger.info("browser.session.reuse", extra={"proxy": use_proxy})
-            return _cached_session
-        else:
-            logger.warning("browser.session.stale")
-            _close_session(_cached_session)
-            _cached_session = None
-
-    close_cached_session()
-
-    proxy_auth = (
-        ProxyAuth(username=settings.proxy_username, key=settings.proxy_pwd)
-        if use_proxy and settings.proxy_username and settings.proxy_pwd
-        else None
-    )
-
-    session = get_camoufox_session(
-        proxy_auth=proxy_auth,
+    _camoufox_pool = CamoufoxBrowserPool(
+        proxy_auth=ProxyAuth(username=settings.proxy_username, key=settings.proxy_pwd),
         use_headless=use_headless,
         browser_state=browser_state,
-        block_resources=block_resources,
     )
-
-    if not browser_state:
-        session.inject_cookies(CONSENT_COOKIES)
-
-    _cached_session = session
-    _cached_headless = use_headless
-    return session
+    return _camoufox_pool
 
 
-def close_cached_session() -> None:
-    """Close and discard any cached browser session."""
-    global _cached_session
-    if _cached_session is not None:
-        _close_session(_cached_session)
-        _cached_session = None
+def get_cdp_pool() -> CDPBrowserPool:
+    """Get or create the CDP browser pool singleton."""
+    global _cdp_pool
+    if _cdp_pool is not None:
+        return _cdp_pool
+
+    _cdp_pool = CDPBrowserPool(endpoint_url=settings.cdp_url)
+    return _cdp_pool
 
 
-def _close_session(session: BrowserSession) -> None:
-    with suppress(Exception):
-        session.close()
+def close_cached_browsers() -> None:
+    global _camoufox_pool, _cdp_pool
+    if _camoufox_pool is not None:
+        with suppress(Exception):
+            _camoufox_pool.close()
+        _camoufox_pool = None
+    if _cdp_pool is not None:
+        with suppress(Exception):
+            _cdp_pool.close()
+        _cdp_pool = None

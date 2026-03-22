@@ -1,17 +1,16 @@
-"""Cloudflare challenge solvers (Turnstile, JS Challenge) via CapSolver."""
+"""Cloudflare challenge solvers (Turnstile widget) via CapSolver."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
-import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.pipeline.scraper.helpers import PageSession
+    from app.pipeline.scraper.browsers.page_session import BrowserPageSession as PageSession
 
-from .capsolver_client import solve
-from .utils import CHROME_WIN_UA, build_proxy_string
+from .capsolver_client import solve as capsolver_solve
 
 logger = logging.getLogger(__name__)
 
@@ -21,32 +20,38 @@ CF_CHALLENGE_RE: re.Pattern[str] = re.compile(
 )
 
 
-def is_cloudflare_challenge(page: PageSession) -> bool:
+async def is_cloudflare_challenge(page: PageSession) -> bool:
     """Detect whether the current page is a Cloudflare challenge/interstitial."""
-    html = page.content
+    html = await page.get_content()
     return bool(CF_CHALLENGE_RE.search(html[:3000]))
 
 
-def _extract_turnstile_site_key(page: PageSession) -> str | None:
-    """Try to extract the Turnstile sitekey from the page."""
-    result = page.evaluate("""
+async def _extract_turnstile_site_key(page: PageSession) -> str | None:
+    """Try to extract the Turnstile sitekey from the page DOM."""
+    result = await page.evaluate("""
         (() => {
             const el = document.querySelector('[data-sitekey]');
             if (el) return el.getAttribute('data-sitekey');
-            const iframe = document.querySelector('iframe[src*="challenges.cloudflare.com"]');
-            if (iframe) {
+            const iframes = document.querySelectorAll('iframe[src*="challenges.cloudflare.com"]');
+            for (const iframe of iframes) {
                 const match = iframe.src.match(/[?&]k=([^&]+)/);
                 if (match) return match[1];
             }
             return null;
         })()
     """)
-    return str(result) if result else None
+    if result:
+        return str(result)
+    html = await page.get_content()
+    m = re.search(r'sitekey["\s:=]+["\']?(0x[0-9a-fA-F]{22,})', html)
+    if m:
+        return m.group(1)
+    return None
 
 
-def _solve_turnstile(site_key: str, page_url: str) -> str | None:
-    """Solve a Cloudflare Turnstile widget via CapSolver."""
-    solution = solve(
+def _solve_turnstile_capsolver(site_key: str, page_url: str) -> str | None:
+    """Solve a Cloudflare Turnstile widget via CapSolver (proxyless)."""
+    solution = capsolver_solve(
         {
             "type": "AntiTurnstileTaskProxyLess",
             "websiteURL": page_url,
@@ -58,75 +63,45 @@ def _solve_turnstile(site_key: str, page_url: str) -> str | None:
     return None
 
 
-def _solve_js_challenge(page_url: str, html: str, user_agent: str) -> dict[str, Any] | None:
-    """Solve a Cloudflare JS Challenge (interstitial) via CapSolver."""
-    proxy = build_proxy_string()
-    if not proxy:
-        logger.warning("cloudflare_solver.no_proxy_for_challenge")
-        return None
-    return solve(
-        {
-            "type": "AntiCloudflareTask",
-            "websiteURL": page_url,
-            "html": html[:50_000],
-            "proxy": proxy,
-            "userAgent": CHROME_WIN_UA,
-        }
-    )
-
-
-def solve_cloudflare_challenge(page: PageSession, *, domain: str) -> None:
+async def solve_cloudflare_challenge(page: PageSession, *, domain: str) -> None:
     """Detect and solve a Cloudflare challenge on the current page.
 
-    Tries Turnstile first (widget with sitekey), then falls back to
-    the AntiCloudflare challenge solver (JS interstitial).
+    Handles embedded Turnstile widgets (sitekey in DOM) via CapSolver.
     """
-    if not is_cloudflare_challenge(page):
+    if not await is_cloudflare_challenge(page):
         return
 
     logger.info(f"cloudflare_solver.detected domain={domain}")
 
-    url: str = page.evaluate("window.location.href") or f"https://{domain}"
-    site_key = _extract_turnstile_site_key(page)
+    url = str(await page.evaluate("window.location.href") or f"https://{domain}")
 
+    site_key = await _extract_turnstile_site_key(page)
     if site_key:
-        token = _solve_turnstile(site_key, url)
-        if not token:
+        logger.info(f"cloudflare_solver.dom_sitekey={site_key[:16]}... domain={domain}")
+        token = _solve_turnstile_capsolver(site_key, url)
+        if token:
+            await _inject_turnstile_token(page, token)
+            logger.info(f"cloudflare_solver.turnstile_injected domain={domain}")
             return
 
-        page.evaluate(f"""
-            (() => {{
-                const input = document.querySelector('input[name="cf-turnstile-response"]');
-                if (input) input.value = "{token}";
+    logger.warning(f"cloudflare_solver.challenge_unsolved domain={domain}")
 
-                const widget = document.querySelector('[data-callback]');
-                if (widget) {{
-                    const cbName = widget.getAttribute('data-callback');
-                    if (window[cbName]) window[cbName]('{token}');
-                }}
 
-                const form = document.querySelector('form');
-                if (form) form.submit();
-            }})()
-        """)
-        time.sleep(5)
-        logger.info(f"cloudflare_solver.turnstile_injected domain={domain}")
-        return
+async def _inject_turnstile_token(page: PageSession, token: str) -> None:
+    """Inject a solved Turnstile token into the page and submit."""
+    await page.evaluate(f"""
+        (() => {{
+            const input = document.querySelector('input[name="cf-turnstile-response"]');
+            if (input) input.value = "{token}";
 
-    # No sitekey — try the JS challenge solver
-    html = page.content
-    user_agent: str = page.evaluate("navigator.userAgent") or ""
-    solution = _solve_js_challenge(url, html, user_agent)
-    if not solution:
-        logger.warning(f"cloudflare_solver.challenge_unsolved domain={domain}")
-        return
+            const widget = document.querySelector('[data-callback]');
+            if (widget) {{
+                const cbName = widget.getAttribute('data-callback');
+                if (window[cbName]) window[cbName]('{token}');
+            }}
 
-    # Inject cf_clearance cookie and reload
-    cf_clearance = (solution.get("cookies") or {}).get("cf_clearance")
-    if cf_clearance:
-        page.evaluate(f'document.cookie = "cf_clearance={cf_clearance}; path=/; domain=.{domain}";')
-        page.goto(url, wait_until="domcontentloaded")
-        time.sleep(3)
-        logger.info(f"cloudflare_solver.challenge_solved domain={domain}")
-    else:
-        logger.warning(f"cloudflare_solver.no_clearance_cookie domain={domain}")
+            const form = document.querySelector('form');
+            if (form) form.submit();
+        }})()
+    """)
+    await asyncio.sleep(5)

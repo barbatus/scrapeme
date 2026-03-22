@@ -214,7 +214,27 @@ module "api" {
   install_monitoring = var.install_monitoring
 }
 
-# Agent Worker
+# Admin Worker (tick orchestration + beat scheduler)
+module "admin_worker" {
+  source            = "../worker"
+  namespace         = module.namespace.name
+  image             = var.image
+  name              = "admin"
+  celery_app        = "app.pipeline.worker:agents_app"
+  pool              = "threads"
+  concurrency       = 10
+  queues            = "admin"
+  beat_enabled      = true
+  config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
+  cpu_request       = "100m"
+  cpu_limit         = "500m"
+  memory_request    = "256Mi"
+  memory_limit      = "512Mi"
+  node_selector     = var.node_selector
+}
+
+# Agent Worker (LLM extractions)
 module "agents_worker" {
   source            = "../worker"
   namespace         = module.namespace.name
@@ -223,8 +243,8 @@ module "agents_worker" {
   celery_app        = "app.pipeline.worker:agents_app"
   pool              = "threads"
   concurrency       = 50
-  queues            = "agent,admin"
-  beat_enabled      = true
+  queues            = "agent"
+  beat_enabled      = false
   config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
   image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
   cpu_request       = "500m"

@@ -25,13 +25,16 @@ beautifulsoup4 = "^4.12.0"
 lxml = "^5.3.0"
 jinja2 = "^3.1.0"
 markdownify = "^0.14.0"
-hrequests = {extras = ["all"], git = "https://github.com/barbatus/hrequests", rev = "33a083bb1962dbdf2333ddd11aa62050f104373a"}
+hrequests = {extras = ["all"], git = "https://github.com/barbatus/hrequests", rev = "58da0672855a64ab26c6eb305d2800beaa67e5df"}
 camoufox = {extras = ["geoip"], version = "^0.4.11"}
 prometheus-client = "^0.21.0"
 sentry-sdk = { extras = ["fastapi", "celery"], version = "^2.0.0" }
 redis = "^7.3.0"
 capsolver = "^1.0.7"
 2captcha-python = "^2.0.5"
+cloverlabs-camoufox = "^0.5.5"
+psutil = "^7.2.2"
+types-psutil = "^7.2.2.20260130"
 
 [tool.poetry.group.dev.dependencies]
 ruff = "^0.8.0"

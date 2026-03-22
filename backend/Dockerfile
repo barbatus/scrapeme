@@ -45,8 +45,10 @@ COPY pyproject.toml poetry.lock* ./
 RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
-# Download Camoufox browser binary
-RUN python -m camoufox fetch
+# Download Camoufox browser binary (prerelease alpha)
+RUN python -m camoufox sync \
+    && python -m camoufox set official/prerelease \
+    && echo "y" | python -m camoufox fetch
 
 # Download hrequests CGO library at build time
 RUN python -c "import hrequests; hrequests.firefox.Session()" 2>/dev/null || true

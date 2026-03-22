@@ -23,14 +23,19 @@ class DomainState(BaseModel):
 class DomainStateService:
     """Load and save per-domain scraping state from Redis."""
 
-    def load(self, domain: str) -> DomainState | None:
+    def load(self, *domains: str) -> dict[str, DomainState]:
+        if not domains:
+            return {}
         try:
-            data = get_redis().get(f"{DOMAIN_STATE_KEY_PREFIX}{domain}")
-            if data:
-                return DomainState.model_validate_json(data)
+            keys = [f"{DOMAIN_STATE_KEY_PREFIX}{d}" for d in domains]
+            values = get_redis().mget(keys)
+            result: dict[str, DomainState] = {}
+            for domain, data in zip(domains, values):
+                if data:
+                    result[domain] = DomainState.model_validate_json(data)
+            return result
         except Exception:
-            pass
-        return None
+            return {}
 
     def save(self, domain: str, state: DomainState) -> None:
         try:

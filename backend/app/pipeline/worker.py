@@ -68,7 +68,7 @@ scraper_app.conf.update(
     worker_max_tasks_per_child=100,
     worker_prefetch_multiplier=2,
     task_routes={
-        "app.pipeline.scrape_tasks.scrape_page": {"queue": "scrape"},
+        "app.pipeline.scrape_tasks.scrape_pages": {"queue": "scrape"},
     },
     broker_connection_retry_on_startup=True,
 )
@@ -89,7 +89,7 @@ agents_app.conf.update(
         "app.pipeline.tasks.start_graph": {"queue": "admin"},
         "app.pipeline.tasks.tick_graph": {"queue": "admin"},
         "app.pipeline.tasks.recover_stale_ticks": {"queue": "admin"},
-        "app.pipeline.scrape_tasks.scrape_page": {"queue": "scrape"},
+        "app.pipeline.scrape_tasks.scrape_pages": {"queue": "scrape"},
     },
     beat_schedule={
         "recover-stale-ticks": {

@@ -79,13 +79,33 @@ services:
       redis:
         condition: service_healthy
 
+  worker-admin:
+    build: .
+    command: >
+      celery -A app.pipeline.worker:agents_app worker
+      --pool=threads --concurrency=10
+      -Q admin -n admin@%h
+      --loglevel=info -B
+    env_file: .env
+    environment:
+      APP_DB_HOST: postgres
+      RABBITMQ_HOST: rabbitmq
+      REDIS_HOST: redis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   worker-agent:
     build: .
     command: >
       celery -A app.pipeline.worker:agents_app worker
       --pool=threads --concurrency=50
-      -Q agent,admin -n agent@%h
-      --loglevel=info -B
+      -Q agent -n agent@%h
+      --loglevel=info
     env_file: .env
     environment:
       APP_DB_HOST: postgres

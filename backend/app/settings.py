@@ -33,12 +33,12 @@ class Settings(BaseSettings):
     agent_task_timeout_sec: int = 1200
 
     # Scraper
-    proxy_url: str = ""
-    proxy_username: str = ""
-    proxy_pwd: str = ""
-    capsolver_api_key: str = ""
-    captcha_token: str = ""  # 2captcha API key
-    cdp_url: str = ""  # CDP WebSocket endpoint
+    proxy_url: str
+    proxy_username: str
+    proxy_pwd: str
+    capsolver_api_key: str
+    captcha_token: str  # 2captcha API key
+    cdp_url: str  # CDP WebSocket endpoint
 
     # Observability
     sentry_dsn: str = ""

@@ -28,7 +28,7 @@ from app.services.graph_execution_service import graph_execution_service
 
 logger = logging.getLogger(__name__)
 
-TICK_INTERVAL_SEC: int = 10
+TICK_INTERVAL_SEC: int = 1
 STALE_TICK_THRESHOLD_SEC: int = 120
 
 

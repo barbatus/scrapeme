@@ -25,21 +25,21 @@ def enqueue_scrape(
     use_proxy: bool = False,
     use_cache: bool = False,
     use_headless: bool = True,
-    max_retry: int = 5,
+    max_retry: int = 3,
     skip_cdp: bool = False,
     min_markdown_length: int = 100,
     priority: int = 50,
 ) -> str:
-    """Enqueue a scrape_page task with a deterministic (cacheable) or unique task ID."""
-    from app.pipeline.scrape_tasks import scrape_page
+    """Enqueue a scrape_pages task for a single URL."""
+    from app.pipeline.scrape_tasks import scrape_pages
 
     if use_cache:
         task_id = scrape_task_id(url)
     else:
-        task_id = f"scrape:{uuid.uuid4().hex[:24]}"
-    scrape_page.apply_async(
+        task_id = f"scrape_batch:{uuid.uuid4().hex[:24]}"
+    scrape_pages.apply_async(
         kwargs={
-            "url": url,
+            "urls": [url],
             "use_proxy": use_proxy,
             "use_headless": use_headless,
             "max_retry": max_retry,
@@ -48,6 +48,37 @@ def enqueue_scrape(
         },
         task_id=task_id,
         priority=priority,
+        queue="scrape",
+    )
+    return task_id
+
+
+def enqueue_scrape_batch(
+    urls: list[str],
+    *,
+    use_proxy: bool = False,
+    use_headless: bool = False,
+    max_retry: int = 3,
+    skip_cdp: bool = False,
+    min_markdown_length: int = 100,
+    priority: int = 50,
+) -> str:
+    """Enqueue a scrape_pages task for a batch of URLs."""
+    from app.pipeline.scrape_tasks import scrape_pages
+
+    task_id = f"scrape_batch:{uuid.uuid4().hex[:24]}"
+    scrape_pages.apply_async(
+        kwargs={
+            "urls": urls,
+            "use_proxy": use_proxy,
+            "use_headless": use_headless,
+            "max_retry": max_retry,
+            "skip_cdp": skip_cdp,
+            "min_markdown_length": min_markdown_length,
+        },
+        task_id=task_id,
+        priority=priority,
+        queue="scrape",
     )
     return task_id
 

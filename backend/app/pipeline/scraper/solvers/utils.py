@@ -16,8 +16,11 @@ def build_proxy_string() -> str | None:
     return f"rp.evomi.com:1000:{settings.proxy_username}:{settings.proxy_pwd}"
 
 
-def build_sticky_proxy() -> tuple[str, str] | None:
-    """Build a sticky proxy session (same IP for solve + fetch)."""
+def build_sticky_proxy() -> tuple[str, dict[str, str]] | None:
+    """Build a sticky proxy session (same IP for solve + fetch).
+
+    Returns (capsolver_format, playwright_proxy_dict) or None.
+    """
     if not settings.proxy_username or not settings.proxy_pwd:
         return None
     session_id = uuid.uuid4().hex[:8]
@@ -26,5 +29,9 @@ def build_sticky_proxy() -> tuple[str, str] | None:
     host = "rp.evomi.com"
     port = "1000"
     capsolver_fmt = f"{host}:{port}:{user}:{sticky_pwd}"
-    browser_url = f"http://{user}:{sticky_pwd}@{host}:{port}"
-    return capsolver_fmt, browser_url
+    playwright_proxy = {
+        "server": f"http://{host}:{port}",
+        "username": user,
+        "password": sticky_pwd,
+    }
+    return capsolver_fmt, playwright_proxy

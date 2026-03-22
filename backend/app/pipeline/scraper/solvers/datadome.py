@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
-import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -21,20 +21,20 @@ DATADOME_RE: re.Pattern[str] = re.compile(
 )
 
 
-def is_datadome_challenge(page: PageSession) -> bool:
+async def is_datadome_challenge(page: PageSession) -> bool:
     """Detect whether the current page is a DataDome challenge."""
-    html = page.content
+    html = await page.get_content()
     return "captcha-delivery.com" in html and len(html) < 3000
 
 
-def _extract_captcha_url(page: PageSession) -> str | None:
-    match = DATADOME_RE.search(page.content)
+async def _extract_captcha_url(page: PageSession) -> str | None:
+    match = DATADOME_RE.search(await page.get_content())
     if match:
         return match.group(1).replace("&amp;", "&")
     return None
 
 
-def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
+async def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
     """Detect and solve a DataDome challenge in the browser.
 
     1. Detect DataDome challenge on the camoufox page
@@ -43,10 +43,10 @@ def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
     4. Inject the returned datadome cookie into the browser
     5. Reload the page
     """
-    if not is_datadome_challenge(page):
+    if not await is_datadome_challenge(page):
         return
 
-    captcha_url = _extract_captcha_url(page)
+    captcha_url = await _extract_captcha_url(page)
     if not captcha_url:
         logger.warning(f"datadome_solver.no_captcha_url domain={domain}")
         return
@@ -59,8 +59,8 @@ def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
         logger.warning(f"datadome_solver.no_proxy domain={domain}")
         return
 
-    page_url: str = page.evaluate("window.location.href") or f"https://{domain}"
-    browser_ua: str = page.evaluate("navigator.userAgent") or ""
+    page_url = str(await page.evaluate("window.location.href") or f"https://{domain}")
+    browser_ua = str(await page.evaluate("navigator.userAgent") or "")
 
     logger.info(f"datadome_solver.solving domain={domain}")
 
@@ -91,7 +91,7 @@ def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
         cookie_value = cookie_val
 
     # Inject into camoufox session and reload
-    page.inject_cookies(
+    await page.inject_cookies(
         [
             {
                 "name": cookie_name.strip(),
@@ -102,6 +102,6 @@ def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
         ]
     )
 
-    page.goto(page_url, wait_until="networkidle")
-    time.sleep(3)
+    await page.goto(page_url, wait_until="networkidle")
+    await asyncio.sleep(3)
     logger.info(f"datadome_solver.solved domain={domain}")

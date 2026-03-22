@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -35,20 +35,20 @@ _CAPTCHA_TYPE_TO_CHALLENGE: dict[str, ChallengeType] = {
 }
 
 
-def _run_solver(
+async def _run_solver(
     challenge_type: ChallengeType,
-    detect_fn: Callable[[], object],
-    solve_fn: Callable[[], None],
-    recheck_fn: Callable[[], object] | None = None,
+    detect_fn: Callable[[], Awaitable[object]],
+    solve_fn: Callable[[], Awaitable[None]],
+    recheck_fn: Callable[[], Awaitable[object]] | None = None,
     provider: ChallengeProvider | None = None,
 ) -> ChallengeResult | None:
-    if not detect_fn():
+    if not await detect_fn():
         return None
 
     logger.info(f"challenge.detected type={challenge_type.value}")
-    solve_fn()
+    await solve_fn()
 
-    if recheck_fn and recheck_fn():
+    if recheck_fn and await recheck_fn():
         logger.warning(f"challenge.failed type={challenge_type.value}")
         return ChallengeResult(challenge_type, ChallengeStatus.FAILED, provider=provider)
 
@@ -56,7 +56,7 @@ def _run_solver(
     return ChallengeResult(challenge_type, ChallengeStatus.SOLVED, provider=provider)
 
 
-def solve_challenges(page: PageSession, *, url: str, domain: str) -> list[ChallengeResult]:
+async def solve_challenges(page: PageSession, *, url: str, domain: str) -> list[ChallengeResult]:
     """Run all challenge solvers and return results for each detected challenge."""
 
     results: list[ChallengeResult] = []
@@ -84,14 +84,14 @@ def solve_challenges(page: PageSession, *, url: str, domain: str) -> list[Challe
             None,
         ),
     ]:
-        result = _run_solver(challenge_type, detect_fn, solve_fn, recheck_fn, provider)
+        result = await _run_solver(challenge_type, detect_fn, solve_fn, recheck_fn, provider)
         if result:
             results.append(result)
 
-    captcha_type = detect_captcha(page)
+    captcha_type = await detect_captcha(page)
     if captcha_type:
         challenge = _CAPTCHA_TYPE_TO_CHALLENGE.get(captcha_type, ChallengeType.RECAPTCHA_V2)
-        solved = solve_captcha(page, url)
+        solved = await solve_captcha(page, url)
         status = ChallengeStatus.SOLVED if solved else ChallengeStatus.FAILED
         results.append(ChallengeResult(challenge, status, provider=ChallengeProvider.CAPSOLVER))
 
