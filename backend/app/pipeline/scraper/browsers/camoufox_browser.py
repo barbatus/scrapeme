@@ -129,23 +129,37 @@ class BrowserInstance:
         self._launch_options = launch_options
         self._browser: Browser | None = None
         self.pid: int | None = None
-        self.use_count: int = 0
 
-        # Snapshot PIDs before launch
-        before = self.camoufox_pids()
-
+        before = self._camoufox_pids()
         engine.start_event.wait()
-        future = asyncio.run_coroutine_threadsafe(self._start(), engine.loop)
-        future.result()
-
-        # Find the new main Firefox PID
-        after = self.camoufox_pids()
+        asyncio.run_coroutine_threadsafe(self._async_init(), engine.loop).result()
+        after = self._camoufox_pids()
         new_pids = after - before
         if new_pids:
             self.pid = new_pids.pop()
 
+    @classmethod
+    async def create(
+        cls,
+        engine: _DaemonEngine,
+        launch_options: dict[str, object],
+        proxy: Proxy | None,
+    ) -> BrowserInstance:
+        """Create from within the engine's event loop."""
+        inst = cls.__new__(cls)
+        inst.engine = engine
+        inst._proxy = proxy
+        inst._launch_options = launch_options
+        before = cls._camoufox_pids()
+        await inst._async_init()
+        after = cls._camoufox_pids()
+        new_pids = after - before
+        if new_pids:
+            inst.pid = new_pids.pop()
+        return inst
+
     @staticmethod
-    def camoufox_pids() -> set[int]:
+    def _camoufox_pids() -> set[int]:
         try:
             r = subprocess.run(
                 ["pgrep", "-f", "camoufox.*-juggler-pipe"],
@@ -157,13 +171,14 @@ class BrowserInstance:
         except Exception:
             return set()
 
-    async def _start(self) -> None:
+    async def _async_init(self) -> None:
         os_name = OS_MAP.get(platform.system(), "linux")
         proxy_pw = self._proxy.to_playwright() if self._proxy else None
         self._browser = await AsyncNewBrowser(  # type: ignore[call-overload]
             self.engine.playwright,
             os=os_name,
             i_know_what_im_doing=True,
+            geoip=bool(proxy_pw),
             proxy=proxy_pw,
             **self._launch_options,
         )
@@ -184,6 +199,7 @@ class BrowserInstance:
         return get_process_tree_memory(self.pid)
 
     async def async_stop(self) -> None:
+        """Close browser via playwright."""
         if self._browser:
             with suppress(Exception):
                 await self._browser.close()
@@ -265,6 +281,7 @@ class CamoufoxBrowserPool:
             return 0.0
 
     async def _recycle_all(self) -> None:
+        """Kill all browsers and create fresh ones."""
         browsers: list[BrowserInstance] = []
         while not self._pool.empty():
             try:
@@ -274,7 +291,8 @@ class CamoufoxBrowserPool:
         for b in browsers:
             await b.async_stop()
         for _ in range(self._pool_size):
-            self._pool.put_nowait(self._create_browser())
+            b = await BrowserInstance.create(self._engine, self._launch_options, self._proxy)
+            self._pool.put_nowait(b)
 
     def execute(self, coro: Any) -> Any:
         self._engine.start_event.wait()
