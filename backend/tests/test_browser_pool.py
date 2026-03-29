@@ -207,7 +207,7 @@ class TestRecycling:
         print(f"  Before PIDs: {before_pids}")
 
         # Recycle
-        pool.execute(pool._recycle_all())
+        pool.execute(pool._do_recycle())
 
         after_pids = pool.execute(get_pids())
         print(f"  After PIDs: {after_pids}")

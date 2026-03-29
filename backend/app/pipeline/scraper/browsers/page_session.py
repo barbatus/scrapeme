@@ -23,7 +23,7 @@ class BrowserPageSession:
 
     def __init__(self, page: Page, context: BrowserContext, *, browser: BrowserInstance | None = None) -> None:
         self._page = page
-        self._context = context
+        self.context = context
         self.browser = browser
         self.status_code: int | None = None
 
@@ -72,8 +72,8 @@ class BrowserPageSession:
         await self._page.mouse.up()
 
     async def inject_cookies(self, cookies: Sequence[SetCookieParam]) -> None:
-        if self._context is not None:
-            await self._context.add_cookies(cookies)
+        if self.context is not None:
+            await self.context.add_cookies(cookies)
 
     async def set_content(self, html: str) -> None:
         await self._page.set_content(html)
@@ -83,4 +83,4 @@ class BrowserPageSession:
         with suppress(Exception):
             await self._page.close()
         with suppress(Exception):
-            await self._context.close()
+            await self.context.close()

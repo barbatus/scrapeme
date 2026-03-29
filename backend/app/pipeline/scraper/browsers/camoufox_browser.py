@@ -130,10 +130,10 @@ class BrowserInstance:
         self._browser: Browser | None = None
         self.pid: int | None = None
 
-        before = self._camoufox_pids()
+        before = self.camoufox_pids()
         engine.start_event.wait()
         asyncio.run_coroutine_threadsafe(self._async_init(), engine.loop).result()
-        after = self._camoufox_pids()
+        after = self.camoufox_pids()
         new_pids = after - before
         if new_pids:
             self.pid = new_pids.pop()
@@ -150,19 +150,19 @@ class BrowserInstance:
         inst.engine = engine
         inst._proxy = proxy
         inst._launch_options = launch_options
-        before = cls._camoufox_pids()
+        before = cls.camoufox_pids()
         await inst._async_init()
-        after = cls._camoufox_pids()
+        after = cls.camoufox_pids()
         new_pids = after - before
         if new_pids:
             inst.pid = new_pids.pop()
         return inst
 
     @staticmethod
-    def _camoufox_pids() -> set[int]:
+    def camoufox_pids() -> set[int]:
         try:
-            r = subprocess.run(
-                ["pgrep", "-f", "camoufox.*-juggler-pipe"],
+            r = subprocess.run(  # noqa S603
+                ["pgrep", "-f", "camoufox.*-juggler-pipe"],  # noqa S607
                 capture_output=True,
                 text=True,
                 timeout=2,
@@ -220,6 +220,8 @@ class CamoufoxBrowserPool:
         self._pool: asyncio.Queue[BrowserInstance] = asyncio.Queue()
         self._pool_size = pool_size
         self._browser_state = browser_state
+        self._checked_out = 0
+        self._recycle_pending = False
 
         headless: bool | str = use_headless
         if platform.system() == "Linux" and not use_headless:
@@ -249,9 +251,11 @@ class CamoufoxBrowserPool:
 
     async def async_new_page(self, *, use_proxy: bool = False) -> BrowserPageSession:
         browser = await self._pool.get()
+        self._checked_out += 1
         try:
             return await browser.async_new_page()
         except Exception:
+            self._checked_out -= 1
             with suppress(Exception):
                 await browser.async_stop()
             self._pool.put_nowait(self._create_browser())
@@ -260,13 +264,31 @@ class CamoufoxBrowserPool:
     async def async_release_page(self, page: BrowserPageSession) -> None:
         """Close page+context, return browser to pool. Recycle all if over memory limit."""
         await page.close()
-        if page.browser is not None:
-            self._pool.put_nowait(page.browser)
+        self._checked_out -= 1
 
-        total_mb = await asyncio.to_thread(self._total_memory_mb)
-        if total_mb > MAX_TOTAL_MEMORY_MB:
-            logger.info("browser_pool.recycling_all", extra={"total_mb": round(total_mb)})
-            await self._recycle_all()
+        if page.browser is not None:
+            if self._recycle_pending:
+                with suppress(Exception):
+                    await page.browser.async_stop()
+            else:
+                self._pool.put_nowait(page.browser)
+
+        if self._recycle_pending and self._checked_out == 0:
+            await self._do_recycle()
+            return
+
+        if not self._recycle_pending:
+            total_mb = await asyncio.to_thread(self._total_memory_mb)
+            if total_mb > MAX_TOTAL_MEMORY_MB:
+                if self._checked_out == 0:
+                    logger.info("browser_pool.recycling_all", extra={"total_mb": round(total_mb)})
+                    await self._do_recycle()
+                else:
+                    logger.info(
+                        "browser_pool.recycle_deferred",
+                        extra={"total_mb": round(total_mb), "checked_out": self._checked_out},
+                    )
+                    self._recycle_pending = True
 
     def _total_memory_mb(self) -> float:
         """Sum RSS of all browser instances via psutil."""
@@ -280,8 +302,9 @@ class CamoufoxBrowserPool:
         except Exception:
             return 0.0
 
-    async def _recycle_all(self) -> None:
-        """Kill all browsers and create fresh ones."""
+    async def _do_recycle(self) -> None:
+        """Kill all browsers in the pool and create fresh ones."""
+        self._recycle_pending = False
         browsers: list[BrowserInstance] = []
         while not self._pool.empty():
             try:
@@ -290,6 +313,7 @@ class CamoufoxBrowserPool:
                 break
         for b in browsers:
             await b.async_stop()
+        logger.info("browser_pool.recycled", extra={"killed": len(browsers), "creating": self._pool_size})
         for _ in range(self._pool_size):
             b = await BrowserInstance.create(self._engine, self._launch_options, self._proxy)
             self._pool.put_nowait(b)

@@ -50,19 +50,6 @@ class ScrapeResultBrowser:
     browser_state: StorageState | None = None
 
 
-async def _get_storage_state(page: BrowserPageSession) -> StorageState | None:
-    """Extract browser storage state (cookies + localStorage) from the page context."""
-    try:
-        ctx = page._context
-        if ctx is not None and hasattr(ctx, "storage_state"):
-            result = await ctx.storage_state()
-            if isinstance(result, dict):
-                return result
-    except Exception:
-        pass
-    return None
-
-
 def parse_domain(url: str) -> str:
     return urlparse(url).netloc.replace("www.", "")
 
@@ -93,12 +80,10 @@ async def scrape_md(
         await page.goto(config.url, wait_until="domcontentloaded")
         await asyncio.sleep(config.wait_dom_sec)
 
+        await accept_all_cookies(page)
+
         url = str(await page.evaluate("window.location.href;"))
-
         domain = parse_domain(url)
-
-        # Handle cookie consent
-        await accept_all_cookies(page, domain=domain)
 
         # Handle bot protection
         challenges = await solve_challenges(page, url=url, domain=domain)
@@ -126,7 +111,10 @@ async def scrape_md(
         if on_validate:
             on_validate(markdown)
 
-        browser_state = await _get_storage_state(page)
+        try:
+            browser_state = await page.context.storage_state()
+        except Exception:
+            browser_state = None
         await browser.async_release_page(page)
 
         logger.info("scrape.success", extra={"url": url, "duration_sec": duration})

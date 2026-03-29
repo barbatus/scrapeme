@@ -23,7 +23,7 @@ class BrokerResult(BaseModel):
     result: ScrapeResult | None = None
     status: ExecutionStatus = ExecutionStatus.RUNNING
     progress: int = 0
-    elapsed_secs: float | None = None
+    elapsed_sec: float | None = None
 
 
 def get_execution(execution_id: str) -> Execution | None:
@@ -55,7 +55,7 @@ def publish_result(
     execution_id: str,
     result: ScrapeResult,
     *,
-    elapsed_secs: float | None = None,
+    elapsed_sec: float | None = None,
 ) -> None:
     """Publish the final completed result — overrides cached state and notifies subscribers."""
     r = get_redis(decode_responses=True)
@@ -65,7 +65,7 @@ def publish_result(
         result=result,
         status=ExecutionStatus.COMPLETED,
         progress=100,
-        elapsed_secs=elapsed_secs,
+        elapsed_sec=elapsed_sec,
     ).model_dump_json()
     r.setex(key, RESULT_TTL_SEC, payload)
     r.publish(channel, payload)

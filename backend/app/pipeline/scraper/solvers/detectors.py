@@ -47,11 +47,23 @@ CHECK_BOT_RE: re.Pattern[str] = re.compile(
 )
 
 
-async def detect_bot(page: PageSession) -> re.Match[str] | None:
-    """Check page content for common bot detection patterns."""
+MIN_CONTENT_LENGTH = 1000
 
-    content = md(await page.get_content())
-    return CHECK_BOT_RE.search(content)
+
+async def detect_bot(page: PageSession) -> re.Match[str] | None:
+    """Check page content for common bot detection patterns.
+
+    Bot/challenge pages are short — they contain only a warning message
+    and no real content. If the page has substantial markdown (>1000 chars
+    before the match), it's a real page with a <noscript> fallback, not a
+    bot block.
+    """
+    html = await page.get_content()
+    content = md(html)
+    match = CHECK_BOT_RE.search(content)
+    if match and match.start() > MIN_CONTENT_LENGTH:
+        return None
+    return match
 
 
 async def detect_captcha(page: PageSession) -> str | None:
@@ -74,14 +86,14 @@ async def detect_press_and_hold(page: PageSession) -> Element | None:
     return None
 
 
-async def accept_all_cookies(page: PageSession, *, domain: str) -> None:
+async def accept_all_cookies(page: PageSession) -> None:
     """Find and click cookie consent buttons on the page."""
     buttons = await page.find_all("button, input, a")
-    logger.debug("scrape_helpers.accepting_cookies", extra={"domain": domain})
     for el in buttons:
         txt = (el.text or el.attrs.get("value") or "").strip()
         if ACCEPT_RE.search(txt):
-            logger.info("scrape_helpers.cookie_accepted", extra={"domain": domain})
+            url = str(await page.evaluate("window.location.href;"))
+            logger.info("scrape_helpers.cookie_accepted", extra={"url": url})
             await page.click(el.css_path)
             await asyncio.sleep(3)
             break

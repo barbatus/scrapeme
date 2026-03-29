@@ -101,7 +101,7 @@ async def scrape(request: ScrapeRequest) -> ScrapeResponse:
     return ScrapeResponse(
         execution_id=execution_id,
         data=_to_result_response(broker_result.result) if broker_result.result else None,
-        elapsed_sec=broker_result.elapsed_secs,
+        elapsed_sec=broker_result.elapsed_sec,
     )
 
 
@@ -114,7 +114,7 @@ async def get_scrape_status(execution_id: str) -> ExecutionStatusResponse:
             status=broker_result.status,
             progress=broker_result.progress,
             result=_to_result_response(broker_result.result) if broker_result.result else None,
-            elapsed_sec=broker_result.elapsed_secs,
+            elapsed_sec=broker_result.elapsed_sec,
         )
 
     execution = get_execution(execution_id)

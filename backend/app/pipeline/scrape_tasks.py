@@ -144,7 +144,7 @@ def scrape_pages(
     results: list[dict[str, Any]] = [{}] * len(urls)
     cdp_retries: list[tuple[int, BotDetectedException]] = []
 
-    for i, (url, r) in enumerate(zip(urls, camoufox_gathered)):
+    for i, (url, r) in enumerate(zip(urls, camoufox_gathered, strict=False)):
         if isinstance(r, BotDetectedException) and not skip_cdp:
             cdp_retries.append((i, r))
         elif isinstance(r, BaseException):
@@ -159,33 +159,48 @@ def scrape_pages(
         logger.info("scrape_pages.cdp_escalation", extra={"count": len(cdp_retries)})
         cdp_pool = get_cdp_pool()
 
-        async def phase2() -> list[object]:
-            return list(
-                await asyncio.gather(
-                    *[
-                        scrape_md(
-                            config=exc.config.copy_with(use_proxy=True, use_cdp=True, max_retry=0),
-                            browser=cdp_pool,
-                            on_validate=validate(exc.config),
-                            start_time=monotonic(),
-                        )
-                        for _, exc in cdp_retries
-                    ],
-                    return_exceptions=True,
+        if cdp_pool is not None:
+
+            async def phase2() -> list[object]:
+                return list(
+                    await asyncio.gather(
+                        *[
+                            scrape_md(
+                                config=exc.config.copy_with(use_proxy=True, use_cdp=True, max_retry=0),
+                                browser=cdp_pool,
+                                on_validate=validate(exc.config),
+                                start_time=monotonic(),
+                            )
+                            for _, exc in cdp_retries
+                        ],
+                        return_exceptions=True,
+                    )
                 )
-            )
 
-        cdp_gathered = cast(list[ScrapeResultBrowser | BaseException], cdp_pool.execute(phase2()))
+            cdp_gathered = cast(list[ScrapeResultBrowser | BaseException], cdp_pool.execute(phase2()))
 
-        for (idx, exc), r in zip(cdp_retries, cdp_gathered):
-            if isinstance(r, BaseException):
+            for (idx, exc), r in zip(cdp_retries, cdp_gathered, strict=True):
+                if isinstance(r, BaseException):
+                    results[idx] = BrowserScrapeResult(
+                        url=exc.config.url,
+                        error=str(r),
+                        cdp_used=True,
+                        attempts=exc.config.max_retry + 1,
+                    ).model_dump()
+                else:
+                    results[idx] = save_and_build_result(
+                        exc.config.url,
+                        r,
+                        prior_config=exc.config,
+                        prior_stats=exc.stats,
+                    )
+        else:
+            for idx, exc in cdp_retries:
                 results[idx] = BrowserScrapeResult(
                     url=exc.config.url,
-                    error=str(r),
+                    error="CDP unavailable",
                     cdp_used=True,
                     attempts=exc.config.max_retry + 1,
                 ).model_dump()
-            else:
-                results[idx] = save_and_build_result(exc.config.url, r, prior_config=exc.config, prior_stats=exc.stats)
 
     return {"results": results}

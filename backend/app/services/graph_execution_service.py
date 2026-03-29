@@ -149,7 +149,7 @@ class GraphExecutionService:
         *,
         result: ScrapeResult | None = None,
         details: ExecutionDetails | None = None,
-        elapsed_secs: float | None = None,
+        elapsed_sec: float | None = None,
     ) -> None:
         """Mark execution as completed."""
         session = get_sync_session()
@@ -162,7 +162,7 @@ class GraphExecutionService:
                     ended_at=datetime.now(UTC),
                     result=result,
                     details=details,
-                    elapsed_secs=elapsed_secs,
+                    elapsed_secs=elapsed_sec,
                     current_node="End",
                     current_node_progress=100,
                 )

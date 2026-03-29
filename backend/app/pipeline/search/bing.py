@@ -25,7 +25,7 @@ def _resolve_bing_redirect(url: str) -> str:
                     if decoded.startswith("http"):
                         return decoded
                 except Exception:
-                    pass
+                    return url
     return url
 
 

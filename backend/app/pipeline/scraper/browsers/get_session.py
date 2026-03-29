@@ -21,7 +21,7 @@ _cdp_pool: CDPBrowserPool | None = None
 
 
 def get_camoufox(
-    use_headless: bool = True,
+    use_headless: bool = False,
     browser_state: StorageState | None = None,
 ) -> CamoufoxBrowserPool:
     """Get or create the camoufox browser pool singleton."""
@@ -37,13 +37,16 @@ def get_camoufox(
     return _camoufox_pool
 
 
-def get_cdp_pool() -> CDPBrowserPool:
+def get_cdp_pool() -> CDPBrowserPool | None:
     """Get or create the CDP browser pool singleton."""
     global _cdp_pool
     if _cdp_pool is not None:
         return _cdp_pool
 
-    _cdp_pool = CDPBrowserPool(endpoint_url=settings.cdp_url)
+    try:
+        _cdp_pool = CDPBrowserPool(endpoint_url=settings.cdp_url)
+    except Exception:
+        return None
     return _cdp_pool
 
 

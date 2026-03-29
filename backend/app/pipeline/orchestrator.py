@@ -28,7 +28,7 @@ from app.services.graph_execution_service import graph_execution_service
 
 logger = logging.getLogger(__name__)
 
-TICK_INTERVAL_SEC: int = 1
+POLL_TICK_SEC: int = 5
 STALE_TICK_THRESHOLD_SEC: int = 120
 
 
@@ -168,7 +168,7 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
 
             started_at = graph_execution_service.get_started_at(execution_id)
             elapsed = time.time() - started_at.timestamp() if started_at else None
-            elapsed_secs = round(elapsed, 2) if elapsed is not None else None
+            elapsed_sec = round(elapsed, 2) if elapsed is not None else None
 
             result = ScrapeResult(
                 search=end_data.search,
@@ -181,10 +181,10 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
                 execution_id,
                 result=result,
                 details=ExecutionDetails(ai_usage=end_data.ai_usage),
-                elapsed_secs=elapsed_secs,
+                elapsed_sec=elapsed_sec,
             )
 
-            publish_result(execution_id, result, elapsed_secs=elapsed_secs)
+            publish_result(execution_id, result, elapsed_sec=elapsed_sec)
             logger.info(f"Execution {execution_id} completed in {elapsed or 0:.1f}s")
             return {"execution_id": execution_id, "done": True}
 
@@ -204,7 +204,7 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
             task_id=_tick_task_id(execution_id),
             queue="admin",
             priority=0,
-            countdown=TICK_INTERVAL_SEC,
+            countdown=POLL_TICK_SEC,
         )
 
         return {"execution_id": execution_id, "done": False, "next_node": next_node_name}
@@ -227,7 +227,7 @@ async def _run_one_step(
         elapsed = monotonic() - t
         logger.info(
             "graph.tick.step",
-            extra={"time_secs": round(elapsed, 2), "next_node": str(next_node)},
+            extra={"time_sec": round(elapsed, 2), "next_node": str(next_node)},
         )
         return next_node
 

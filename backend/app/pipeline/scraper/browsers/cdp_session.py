@@ -32,16 +32,25 @@ class CDPBrowserPool(BlockingRoutesMixin):
         self._size = size
         self._loop = asyncio.new_event_loop()
         self._ready = Event()
+        self._failed = False
         self._closed = False
         self._pool: asyncio.Queue[BrowserContext] = asyncio.Queue()
 
         self._thread = Thread(target=self._run_loop, name=f"CDPPool-{id(self)}", daemon=True)
         self._thread.start()
         self._ready.wait()
+        if self._failed:
+            raise RuntimeError("CDP pool failed to start")
 
     def _run_loop(self) -> None:
         asyncio.set_event_loop(self._loop)
-        self._loop.run_until_complete(self._async_start())
+        try:
+            self._loop.run_until_complete(self._async_start())
+        except Exception:
+            logger.warning("cdp_pool.start_failed", exc_info=True)
+            self._failed = True
+            self._ready.set()
+            return
         self._ready.set()
         self._loop.run_forever()
 
@@ -62,7 +71,7 @@ class CDPBrowserPool(BlockingRoutesMixin):
 
     async def async_release_page(self, page: BrowserPageSession) -> None:
         """Close page and return context to pool."""
-        ctx = page._context
+        ctx = page.context
         with suppress(Exception):
             await page._page.close()
         self._pool.put_nowait(ctx)

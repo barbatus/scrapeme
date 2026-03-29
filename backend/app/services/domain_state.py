@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import Any
 
@@ -30,7 +31,7 @@ class DomainStateService:
             keys = [f"{DOMAIN_STATE_KEY_PREFIX}{d}" for d in domains]
             values = get_redis().mget(keys)
             result: dict[str, DomainState] = {}
-            for domain, data in zip(domains, values):
+            for domain, data in zip(domains, values, strict=False):
                 if data:
                     result[domain] = DomainState.model_validate_json(data)
             return result
@@ -38,14 +39,12 @@ class DomainStateService:
             return {}
 
     def save(self, domain: str, state: DomainState) -> None:
-        try:
+        with contextlib.suppress(Exception):
             get_redis().setex(
                 f"{DOMAIN_STATE_KEY_PREFIX}{domain}",
                 DOMAIN_STATE_TTL_SEC,
                 state.model_dump_json(),
             )
-        except Exception:
-            pass
 
 
 domain_state_service = DomainStateService()

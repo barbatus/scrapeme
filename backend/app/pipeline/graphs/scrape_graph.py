@@ -233,17 +233,16 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
         state = ctx.state
 
         # Phase 1: dispatch search scrape
-        if state.search_task_id is None and state.search:
+        if state.search_task_id is None:
             state.search_task_id = _dispatch_search_scrape(
                 execution_id=state.execution_id,
                 search_engine=state.search_engine,
-                search=state.search,
+                search=state.search or "",
             )
             return SearchNode()
 
         # Phase 2: drain and parse
         task_id = state.search_task_id
-        assert task_id is not None
         if not is_task_ready(task_id):
             return SearchNode()
 
@@ -416,12 +415,12 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
         for batch_status in state.extracts.done:
             batch = batch_by_task.get(batch_status.task_id)
             if batch:
-                batch_secs = round(batch.elapsed_secs, 2) if batch.elapsed_secs else None
+                batch_sec = round(batch.elapsed_sec, 2) if batch.elapsed_sec else None
                 for i, input_url in enumerate(batch_status.urls):
                     result_data = batch.results[i].result if i < len(batch.results) else None
                     state.extraction_results_by_url[input_url] = ExtractionResult(
                         data=result_data,
-                        duration_sec=batch_secs,
+                        duration_sec=batch_sec,
                     )
                 state.ai_usage.add(batch.usage)
             elif batch_status.status == "failed" and batch_status.error_message:
