@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from app.pipeline.scrape_tasks import scrape_pages
 
 
-def _scrape_one(url: str, *, use_proxy: bool = False, min_md: int = 50) -> dict:
+def _scrape_one(url: str, *, use_proxy: bool = False, min_md: int = 50) -> dict[str, Any]:
     """Scrape a single URL and return the first result dict."""
     r = scrape_pages(
         urls=[url],
@@ -17,12 +19,13 @@ def _scrape_one(url: str, *, use_proxy: bool = False, min_md: int = 50) -> dict:
         skip_cdp=True,
     )
     assert r["results"], f"No results for {url}"
-    return r["results"][0]
+    result: dict[str, Any] = r["results"][0]
+    return result
 
 
 class TestFConcurrent:
     @pytest.mark.timeout(120)
-    def test_5_pages_concurrent(self):
+    def test_5_pages_concurrent(self) -> None:
         urls = [
             "https://example.com",
             "https://httpbin.org/html",
@@ -44,11 +47,11 @@ class TestFConcurrent:
         assert len(succeeded) == 5, f"Errors: {[(x['url'], x['error'][:80]) for x in results if x['error']]}"
 
     @pytest.mark.timeout(180)
-    def test_sequential_batches(self):
+    def test_sequential_batches(self) -> None:
         batches = [
             ["https://en.wikipedia.org/wiki/Toronto", "https://www.reuters.com"],
             ["https://news.ycombinator.com", "https://stackoverflow.com/questions"],
-            ["https://www.imdb.com/chart/top/", "https://github.com/trending"],
+            ["https://en.wikipedia.org/wiki/Python_(programming_language)", "https://github.com/trending"],
         ]
         for batch_idx, urls in enumerate(batches):
             r = scrape_pages(
@@ -64,13 +67,13 @@ class TestFConcurrent:
 
 class TestABaseline:
     @pytest.mark.timeout(60)
-    def test_example_com(self):
+    def test_example_com(self) -> None:
         result = _scrape_one("https://example.com", min_md=10)
         assert result["error"] is None, result["error"]
         assert len(result["markdown"]) > 10
 
     @pytest.mark.timeout(60)
-    def test_httpbin(self):
+    def test_httpbin(self) -> None:
         result = _scrape_one("https://httpbin.org/html", min_md=10)
         assert result["error"] is None, result["error"]
         assert "Herman Melville" in result["markdown"]
@@ -80,7 +83,7 @@ class TestBCloudflareTurnstile:
     """Embedded Turnstile widget — sitekey extracted from DOM."""
 
     @pytest.mark.timeout(120)
-    def test_turnstile_embedded(self):
+    def test_turnstile_embedded(self) -> None:
         result = _scrape_one("https://2captcha.com/demo/cloudflare-turnstile")
         assert result["error"] is None, result["error"]
         assert len(result["markdown"]) > 50
@@ -89,7 +92,7 @@ class TestBCloudflareTurnstile:
 
 class TestCRecaptchaV2:
     @pytest.mark.timeout(120)
-    def test_recaptcha_v2_google_demo(self):
+    def test_recaptcha_v2_google_demo(self) -> None:
         """Google's official reCAPTCHA v2 demo page."""
         result = _scrape_one("https://www.google.com/recaptcha/api2/demo", min_md=10)
         assert result["error"] is None, result["error"]
@@ -98,7 +101,7 @@ class TestCRecaptchaV2:
 
 class TestDHCaptcha:
     @pytest.mark.timeout(120)
-    def test_hcaptcha_demo(self):
+    def test_hcaptcha_demo(self) -> None:
         """Official hCaptcha demo page."""
         result = _scrape_one("https://accounts.hcaptcha.com/demo", min_md=10)
         assert result["error"] is None, result["error"]
@@ -107,7 +110,7 @@ class TestDHCaptcha:
 
 class TestECfChallenge:
     @pytest.mark.timeout(120)
-    def test_cf_challenge_detected_as_bot(self):
+    def test_cf_challenge_detected_as_bot(self) -> None:
         """Verify CF challenge is detected (not silently ignored)."""
         result = _scrape_one(
             "https://2captcha.com/demo/cloudflare-turnstile-challenge",

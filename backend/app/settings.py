@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     app_db_host: str = "localhost"
     app_db_port: int = 5432
     app_db_username: str = "postgres"
-    app_db_password: str = "postgres"
+    app_db_password: str = "postgres"  # noqa S105
     app_db_database: str = "scrapeme"
     app_db_ssl: bool = False
     app_db_pool_size: int = 20
@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     rabbitmq_host: str = "localhost"
     rabbitmq_port: int = 5672
     rabbitmq_username: str = "guest"
-    rabbitmq_password: str = "guest"
+    rabbitmq_password: str = "guest"  # noqa S105
     rabbitmq_vhost: str = "/"
 
     # Redis

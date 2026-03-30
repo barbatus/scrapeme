@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncGenerator, Generator
+from typing import Any
 from unittest.mock import patch
 
 import nest_asyncio
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.postgres import PostgresContainer
+
+from app.db.models import ExecutionStatus
+from app.pipeline.worker import agents_app, scraper_app
+from app.server import app
+from app.services.execution_service import BrokerResult, get_execution
 
 os.environ.setdefault("TESTCONTAINERS_RYUK_DISABLED", "true")
 
@@ -28,7 +34,7 @@ def postgres_container() -> Generator[PostgresContainer, None, None]:
 
 
 @pytest.fixture(scope="session")
-def sync_engine(postgres_container: PostgresContainer):
+def sync_engine(postgres_container: PostgresContainer) -> Engine:
     url = postgres_container.get_connection_url()
     engine = create_engine(url)
     ORMBase.metadata.create_all(engine)
@@ -36,12 +42,12 @@ def sync_engine(postgres_container: PostgresContainer):
 
 
 @pytest.fixture(scope="session")
-def sync_session_factory(sync_engine):
+def sync_session_factory(sync_engine: Any) -> Any:
     return sessionmaker(sync_engine, class_=Session, expire_on_commit=False)
 
 
 @pytest.fixture(autouse=True)
-def _patch_db(sync_engine, sync_session_factory):
+def _patch_db(sync_engine: Any, sync_session_factory: Any) -> Generator[None, None, None]:
     """Redirect all DB access to the testcontainer."""
     with (
         patch("app.db.sync_engine", sync_engine),
@@ -51,9 +57,8 @@ def _patch_db(sync_engine, sync_session_factory):
 
 
 @pytest.fixture(autouse=True)
-def _celery_eager():
+def _celery_eager() -> Generator[None, None, None]:
     """Run all Celery tasks in-process (no broker needed)."""
-    from app.pipeline.worker import agents_app, scraper_app
 
     eager_conf = {
         "task_always_eager": True,
@@ -75,13 +80,10 @@ def _celery_eager():
 
 
 @pytest.fixture(autouse=True)
-def _bypass_pubsub():
-    async def _wait_for_result(execution_id: str):
-        from app.services.execution_service import BrokerResult, get_execution
-
+def _bypass_pubsub() -> Generator[None, None, None]:
+    async def _wait_for_result(execution_id: str) -> Any:
         execution = get_execution(execution_id)
         if execution and execution.result:
-            from app.db.models import ExecutionStatus
             return BrokerResult(result=execution.result, status=ExecutionStatus.COMPLETED, progress=100)
         raise RuntimeError(f"Execution {execution_id} has no result (status={getattr(execution, 'status', None)})")
 
@@ -95,8 +97,6 @@ def _bypass_pubsub():
 
 @pytest.fixture()
 async def client() -> AsyncGenerator[AsyncClient, None]:
-    from app.server import app
-
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac

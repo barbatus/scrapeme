@@ -66,10 +66,10 @@ update-ip-hetzner:
 	cd $(TF_DIR) && ./update-ip.sh
 
 terraform-plan:
-	cd $(TF_DIR) && terraform plan
+	cd $(TF_DIR) && terraform init -upgrade && terraform plan
 
 terraform-apply:
-	cd $(TF_DIR) && terraform apply
+	cd $(TF_DIR) && terraform init -upgrade && terraform apply -auto-approve
 
 stop-workers-hetzner:
 	@NS=$$([ "$(DEPLOY_ENV)" = "production" ] && echo "$(NAMESPACE_PROD)" || echo "$(NAMESPACE_STAGING)"); \

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Generator
+from typing import Any
 
 import pytest
 
@@ -17,7 +19,7 @@ from app.pipeline.scraper.scrapers import ScraperConfig, scrape_md
 
 
 @pytest.fixture(scope="module")
-def pool():
+def pool() -> Generator[CamoufoxBrowserPool, None, None]:
     """Create a small pool for testing."""
     from dotenv import load_dotenv
 
@@ -29,12 +31,11 @@ def pool():
 
 
 class TestBrowserMemory:
-    def test_pid_detected(self, pool: CamoufoxBrowserPool):
+    def test_pid_detected(self, pool: CamoufoxBrowserPool) -> None:
         """Each browser instance should have a PID."""
         items: list[BrowserInstance] = []
-        # Drain pool to inspect
 
-        async def drain():
+        async def drain() -> None:
             for _ in range(pool._pool_size):
                 items.append(await pool._pool.get())
 
@@ -48,11 +49,11 @@ class TestBrowserMemory:
             for b in items:
                 pool._pool.put_nowait(b)
 
-    def test_memory_per_browser(self, pool: CamoufoxBrowserPool):
+    def test_memory_per_browser(self, pool: CamoufoxBrowserPool) -> None:
         """Each browser should report non-zero memory."""
         items: list[BrowserInstance] = []
 
-        async def drain():
+        async def drain() -> None:
             for _ in range(pool._pool_size):
                 items.append(await pool._pool.get())
 
@@ -67,12 +68,11 @@ class TestBrowserMemory:
             for b in items:
                 pool._pool.put_nowait(b)
 
-    def test_total_memory(self, pool: CamoufoxBrowserPool):
+    def test_total_memory(self, pool: CamoufoxBrowserPool) -> None:
         """Total memory should be sum of all browsers."""
-        # Use per-browser memory as it's more reliable than pgrep
         items: list[BrowserInstance] = []
 
-        async def drain():
+        async def drain() -> None:
             for _ in range(pool._pool_size):
                 items.append(await pool._pool.get())
 
@@ -86,7 +86,7 @@ class TestBrowserMemory:
             for b in items:
                 pool._pool.put_nowait(b)
 
-    def test_memory_below_limit(self, pool: CamoufoxBrowserPool):
+    def test_memory_below_limit(self, pool: CamoufoxBrowserPool) -> None:
         """Fresh pool should be well below the recycling limit."""
         total = pool._total_memory_mb()
         assert total < MAX_TOTAL_MEMORY_MB, f"Fresh pool at {round(total)}MB exceeds {MAX_TOTAL_MEMORY_MB}MB limit"
@@ -94,7 +94,7 @@ class TestBrowserMemory:
 
 class TestBrowserPoolScraping:
     @pytest.mark.timeout(60)
-    def test_single_page(self, pool: CamoufoxBrowserPool):
+    def test_single_page(self, pool: CamoufoxBrowserPool) -> None:
         """Scrape a single page."""
 
         r = scrape_pages(
@@ -103,7 +103,7 @@ class TestBrowserPoolScraping:
         assert r["results"][0]["error"] is None
 
     @pytest.mark.timeout(60)
-    def test_4_pages_parallel(self, pool: CamoufoxBrowserPool):
+    def test_4_pages_parallel(self, pool: CamoufoxBrowserPool) -> None:
         """4 pages in parallel (one per browser)."""
 
         r = scrape_pages(
@@ -117,7 +117,7 @@ class TestBrowserPoolScraping:
         assert ok == 4, f"Expected 4/4 ok, got {ok}/4"
 
     @pytest.mark.timeout(120)
-    def test_two_sequential_batches(self, pool: CamoufoxBrowserPool):
+    def test_two_sequential_batches(self, pool: CamoufoxBrowserPool) -> None:
         """Two batches reuse browsers without deadlock."""
 
         for i, urls in enumerate(
@@ -131,7 +131,7 @@ class TestBrowserPoolScraping:
             assert ok == 4, f"Batch {i + 1}: {ok}/4 ok"
 
     @pytest.mark.timeout(120)
-    def test_memory_after_scraping(self, pool: CamoufoxBrowserPool):
+    def test_memory_after_scraping(self, pool: CamoufoxBrowserPool) -> None:
         """Memory should stay reasonable after scraping."""
 
         before = pool._total_memory_mb()
@@ -150,18 +150,18 @@ class TestBrowserPoolScraping:
         after = pool._total_memory_mb()
         growth = after - before
         print(f"  Memory: before={round(before)}MB after={round(after)}MB growth={round(growth)}MB")
-        # Memory growth should be moderate (browsers close contexts after each page)
         assert after < MAX_TOTAL_MEMORY_MB, f"Memory {round(after)}MB exceeds limit {MAX_TOTAL_MEMORY_MB}MB"
 
 
 class TestCDPPool:
     @pytest.mark.timeout(120)
-    def test_cdp_3_pages(self):
+    def test_cdp_3_pages(self) -> None:
         """CDP pool scrapes 3 pages in parallel via phase2 escalation."""
 
         cdp_pool = get_cdp_pool()
+        assert cdp_pool is not None, "CDP pool not available"
 
-        async def scrape_3():
+        async def scrape_3() -> list[Any]:
             return list(
                 await asyncio.gather(
                     scrape_md(
@@ -183,18 +183,17 @@ class TestCDPPool:
                 )
             )
 
-        results = cdp_pool.execute(scrape_3())
+        results: list[Any] = cdp_pool.execute(scrape_3())
         ok = sum(1 for r in results if not isinstance(r, BaseException))
         assert ok == 3, f"CDP: {ok}/3 ok"
 
 
 class TestRecycling:
     @pytest.mark.timeout(120)
-    def test_recycle_all(self, pool: CamoufoxBrowserPool):
+    def test_recycle_all(self, pool: CamoufoxBrowserPool) -> None:
         """_recycle_all replaces all browsers."""
 
-        # Get PIDs before
-        async def get_pids():
+        async def get_pids() -> list[int | None]:
             items = []
             for _ in range(pool._pool_size):
                 items.append(await pool._pool.get())
@@ -206,11 +205,9 @@ class TestRecycling:
         before_pids = pool.execute(get_pids())
         print(f"  Before PIDs: {before_pids}")
 
-        # Recycle
         pool.execute(pool._do_recycle())
 
         after_pids = pool.execute(get_pids())
         print(f"  After PIDs: {after_pids}")
 
-        # All PIDs should be different
         assert set(before_pids) != set(after_pids), "Recycling didn't replace browsers"

@@ -11,7 +11,7 @@ TARGET_URL = "https://books.toscrape.com/"
 
 
 @pytest.mark.timeout(120)
-async def test_scrape_e2e(client: AsyncClient):
+async def test_scrape_e2e(client: AsyncClient) -> None:
     """POST /api/v2/scrape against a real site, running the full scrape pipeline in-process."""
 
     resp = await client.post(
@@ -35,7 +35,7 @@ async def test_scrape_e2e(client: AsyncClient):
 
 
 @pytest.mark.timeout(120)
-async def test_scrape_e2e_with_extraction(client: AsyncClient):
+async def test_scrape_e2e_with_extraction(client: AsyncClient) -> None:
     """Scrape books.toscrape.com and extract all book titles via LLM."""
 
     resp = await client.post(
@@ -74,7 +74,7 @@ async def test_scrape_e2e_with_extraction(client: AsyncClient):
 
 
 @pytest.mark.timeout(120)
-async def test_scrape_async_poll(client: AsyncClient):
+async def test_scrape_async_poll(client: AsyncClient) -> None:
     """POST /api/v2/scrape with async=true, then poll GET /api/v2/scrape/{id} until completed."""
 
     resp = await client.post(
@@ -99,7 +99,7 @@ async def test_scrape_async_poll(client: AsyncClient):
             assert status_body["result"] is not None
             assert status_body["error"] is None
             assert isinstance(status_body["progress"], int)
-            assert isinstance(status_body["elapsed_secs"], int | float)
+            assert isinstance(status_body["elapsed_sec"], int | float)
             responses = status_body["result"]["scrapes"]
             assert len(responses) == 1
             page = responses[0]
