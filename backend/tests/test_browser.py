@@ -1,0 +1,190 @@
+"""Tests for CamoufoxBrowser: basic scraping and batch concurrency."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from app.pipeline.scrape_tasks import scrape_pages
+from app.pipeline.scraper.browsers.camoufox_browser import CamoufoxBrowser, ProxyAuth
+from app.pipeline.scraper.scrapers import ScraperConfig, scrape_md
+from app.settings import settings
+
+
+@pytest.fixture(scope="module")
+def browser():
+    """Create a browser for testing (no proxy)."""
+    b = CamoufoxBrowser(use_headless=True)
+    yield b
+    b.close()
+
+
+@pytest.fixture(scope="module")
+def browser_with_proxy():
+    """Create a browser with proxy credentials (proxy applied per-context)."""
+    b = CamoufoxBrowser(
+        proxy_auth=ProxyAuth(username=settings.proxy_username, key=settings.proxy_pwd),
+        use_headless=True,
+    )
+    yield b
+    b.close()
+
+
+class TestBasicScraping:
+    @pytest.mark.timeout(30)
+    def test_single_page(self, browser: CamoufoxBrowser):
+        """Scrape a single page."""
+
+        async def scrape():
+            return await scrape_md(
+                config=ScraperConfig(url="https://example.com", max_retry=0),
+                browser=browser,
+            )
+
+        result = browser.execute(scrape())
+        assert result.markdown
+        assert "example" in result.markdown.lower()
+
+    @pytest.mark.timeout(120)
+    def test_concurrent_pages(self, browser: CamoufoxBrowser):
+        """Scrape 4 pages concurrently on the same browser."""
+        urls = [
+            "https://example.com",
+            "https://httpbin.org/html",
+            "https://example.org",
+            "https://httpbin.org/get",
+        ]
+
+        async def scrape_all():
+            return list(
+                await asyncio.gather(
+                    *[
+                        scrape_md(
+                            config=ScraperConfig(url=url, max_retry=0),
+                            browser=browser,
+                        )
+                        for url in urls
+                    ],
+                    return_exceptions=True,
+                )
+            )
+
+        results = browser.execute(scrape_all())
+        ok = sum(1 for r in results if not isinstance(r, BaseException) and r.markdown)
+        print(f"  Concurrent: {ok}/{len(urls)} ok")
+        assert ok >= 2, f"Expected at least 2 successes, got {ok}"
+
+
+class TestProxyScraping:
+    @pytest.mark.timeout(60)
+    def test_proxy_single_page(self, browser_with_proxy: CamoufoxBrowser):
+        """Scrape a single page through the proxy."""
+
+        async def scrape():
+            return await scrape_md(
+                config=ScraperConfig(url="https://httpbin.org/ip", max_retry=0, use_proxy=True),
+                browser=browser_with_proxy,
+            )
+
+        result = browser_with_proxy.execute(scrape())
+        assert result.markdown
+        print(f"  Proxy IP response: {result.markdown[:200]}")
+
+    @pytest.mark.timeout(120)
+    def test_proxy_concurrent_pages(self, browser_with_proxy: CamoufoxBrowser):
+        """Scrape 4 pages concurrently through the proxy."""
+        urls = [
+            "https://example.com",
+            "https://httpbin.org/ip",
+            "https://example.org",
+            "https://httpbin.org/get",
+        ]
+
+        async def scrape_all():
+            return list(
+                await asyncio.gather(
+                    *[
+                        scrape_md(
+                            config=ScraperConfig(url=url, max_retry=0, use_proxy=True),
+                            browser=browser_with_proxy,
+                        )
+                        for url in urls
+                    ],
+                    return_exceptions=True,
+                )
+            )
+
+        results = browser_with_proxy.execute(scrape_all())
+        ok = sum(1 for r in results if not isinstance(r, BaseException) and r.markdown)
+        print(f"  Proxy concurrent: {ok}/{len(urls)} ok")
+        assert ok >= 2, f"Expected at least 2 successes, got {ok}"
+
+
+class TestBatchScraping:
+    @pytest.mark.timeout(300)
+    def test_30_pages_in_batches(self, monkeypatch: pytest.MonkeyPatch):
+        """Scrape 30 pages in 6 batches of 5."""
+        _test_browser = CamoufoxBrowser(use_headless=True)
+        monkeypatch.setattr("app.pipeline.scrape_tasks.get_camoufox", lambda **kw: _test_browser)
+        monkeypatch.setattr("app.pipeline.scraper.browsers.get_session._camoufox", None)
+        urls = [
+            # Batch 1
+            "https://finance.yahoo.com/news/",
+            "https://www.cnbc.com/world/",
+            "https://www.investopedia.com/terms/s/stock.asp",
+            "https://www.fool.com/investing/stock-market/",
+            "https://www.marketwatch.com/investing",
+            # Batch 2
+            "https://seekingalpha.com/market-news",
+            "https://www.thestreet.com/markets",
+            "https://www.benzinga.com/news",
+            "https://www.gurufocus.com/news",
+            "https://www.tipranks.com/news",
+            # Batch 3
+            "https://example.com",
+            "https://example.org",
+            "https://httpbin.org/html",
+            "https://www.iana.org/domains/reserved",
+            "https://finance.yahoo.com/sectors/technology/",
+            # Batch 4
+            "https://www.cnbc.com/technology/",
+            "https://www.investopedia.com/terms/b/bond.asp",
+            "https://www.fool.com/retirement/",
+            "https://www.marketwatch.com/economy-politics",
+            "https://www.thestreet.com/technology",
+            # Batch 5
+            "https://finance.yahoo.com/sectors/energy/",
+            "https://www.cnbc.com/energy/",
+            "https://www.investopedia.com/terms/e/etf.asp",
+            "https://www.fool.com/investing/how-to-invest/",
+            "https://www.marketwatch.com/personal-finance",
+            # Batch 6
+            "https://www.thestreet.com/investing",
+            "https://www.benzinga.com/analyst-ratings",
+            "https://www.gurufocus.com/guru/list",
+            "https://example.com/",
+            "https://httpbin.org/get",
+        ]
+
+        batch_size = 5
+        total_ok = 0
+        total_err = 0
+
+        for i in range(0, len(urls), batch_size):
+            batch = urls[i : i + batch_size]
+            batch_num = i // batch_size + 1
+            print(f"\n  Batch {batch_num}: scraping {len(batch)} pages...")
+
+            raw = scrape_pages(urls=batch, skip_cdp=True, min_markdown_length=10)
+            results = raw["results"]
+
+            ok = sum(1 for r in results if not r.get("error"))
+            err = sum(1 for r in results if r.get("error"))
+            total_ok += ok
+            total_err += err
+
+            print(f"  Batch {batch_num}: {ok} ok, {err} errors")
+
+        print(f"\n  Total: {total_ok}/{len(urls)} ok, {total_err} errors")
+        assert total_ok >= 25, f"Expected at least 25/30 successes, got {total_ok}"

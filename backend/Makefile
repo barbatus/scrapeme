@@ -38,7 +38,10 @@ typecheck:
 	poetry run mypy app/
 
 test:
-	poetry run pytest tests/ -v
+	poetry run pytest tests/ -v --ignore=tests/test_browser.py --ignore=tests/test_captcha_e2e.py
+
+test-browser:
+	poetry run pytest tests/test_browser.py tests/test_captcha_e2e.py -v
 
 format:
 	poetry run ruff format app alembic
