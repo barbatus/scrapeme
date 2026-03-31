@@ -86,7 +86,7 @@ resource "kubernetes_manifest" "scrape_scaled_object" {
         name = "scrapeme-scrape"
       }
       minReplicaCount = 0
-      maxReplicaCount = 4
+      maxReplicaCount = 5
       pollingInterval = 5
       cooldownPeriod  = 1200
       triggers = [{

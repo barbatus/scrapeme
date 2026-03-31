@@ -194,3 +194,19 @@ resource "kubernetes_config_map" "logs_dashboard" {
     "scrapeme-logs.json" = file("${path.module}/dashboards/scrapeme-logs.json")
   }
 }
+
+resource "kubernetes_config_map" "scraper_dashboard" {
+  count = var.install ? 1 : 0
+
+  metadata {
+    name      = "grafana-dashboard-scraper"
+    namespace = var.namespace
+    labels = {
+      grafana_dashboard = "1"
+    }
+  }
+
+  data = {
+    "scraper.json" = file("${path.module}/dashboards/scraper.json")
+  }
+}

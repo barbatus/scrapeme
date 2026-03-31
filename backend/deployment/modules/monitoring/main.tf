@@ -17,6 +17,11 @@ variable "rabbitmq_password" {
   default   = "guest"
 }
 
+variable "node_selector" {
+  type    = map(string)
+  default = {}
+}
+
 # RabbitMQ Exporter
 resource "kubernetes_deployment" "rabbitmq_exporter" {
   count = var.install ? 1 : 0
@@ -45,6 +50,8 @@ resource "kubernetes_deployment" "rabbitmq_exporter" {
       }
 
       spec {
+        node_selector = length(var.node_selector) > 0 ? var.node_selector : null
+
         container {
           name  = "rabbitmq-exporter"
           image = "kbudde/rabbitmq-exporter:v1.0.0-RC19"

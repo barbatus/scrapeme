@@ -227,10 +227,10 @@ module "admin_worker" {
   beat_enabled      = true
   config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
   image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
-  cpu_request       = "100m"
+  cpu_request       = "250m"
   cpu_limit         = "500m"
-  memory_request    = "256Mi"
-  memory_limit      = "512Mi"
+  memory_request    = "512Mi"
+  memory_limit      = "1Gi"
   node_selector     = var.node_selector
 }
 
@@ -262,15 +262,16 @@ module "scrape_worker" {
   name              = "scrape"
   celery_app        = "app.pipeline.worker:scraper_app"
   pool              = "prefork"
-  concurrency       = 2
+  concurrency       = 1
+  replicas          = 0
   queues            = "scrape"
   beat_enabled      = false
   config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
   image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
   cpu_request       = "1"
-  cpu_limit         = "2.5"
+  cpu_limit         = "2"
   memory_request    = "2Gi"
-  memory_limit      = "4Gi"
+  memory_limit      = "3100Mi"
   node_selector     = var.scraper_node_selector
 }
 
@@ -298,6 +299,7 @@ module "monitoring" {
   install           = var.install_monitoring
   rabbitmq_host     = module.rabbitmq.host
   rabbitmq_password = var.rabbitmq_password
+  node_selector     = var.node_selector
 }
 
 # Ingress

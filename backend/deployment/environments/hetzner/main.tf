@@ -117,6 +117,7 @@ resource "hcloud_volume" "prod_postgres" {
   name     = "scrapeme-prod-postgres"
   size     = 20
   location = var.location
+  format   = "ext4"
 
   labels = {
     role = "postgres"
@@ -133,6 +134,35 @@ resource "hcloud_volume_attachment" "prod_postgres" {
   automount = true
 }
 
+resource "null_resource" "mount_prod_postgres_volume" {
+  depends_on = [
+    hcloud_volume_attachment.prod_postgres,
+    hcloud_server.workload,
+  ]
+
+  triggers = {
+    volume_id   = hcloud_volume.prod_postgres.id
+    workload_id = hcloud_server.workload.id
+  }
+
+  connection {
+    type         = "ssh"
+    host         = "10.0.1.101"
+    user         = "root"
+    agent        = true
+    bastion_host = var.master_ip
+    bastion_user = "root"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "mkdir -p /mnt/prod-postgres",
+      "grep -q '/mnt/prod-postgres' /etc/fstab || echo '/dev/disk/by-id/scsi-0HC_Volume_${hcloud_volume.prod_postgres.id} /mnt/prod-postgres ext4 defaults,nofail 0 2' >> /etc/fstab",
+      "mountpoint -q /mnt/prod-postgres || mount /mnt/prod-postgres",
+    ]
+  }
+}
+
 # ---------------------------------------------------------------------------
 # Hetzner Volume for staging Postgres (survives node recreation)
 # ---------------------------------------------------------------------------
@@ -141,6 +171,7 @@ resource "hcloud_volume" "staging_postgres" {
   name     = "scrapeme-staging-postgres"
   size     = 10
   location = var.location
+  format   = "ext4"
 
   labels = {
     role = "postgres"
@@ -156,6 +187,35 @@ resource "hcloud_volume_attachment" "staging_postgres" {
   volume_id = hcloud_volume.staging_postgres.id
   server_id = hcloud_server.workload.id
   automount = true
+}
+
+resource "null_resource" "mount_staging_postgres_volume" {
+  depends_on = [
+    hcloud_volume_attachment.staging_postgres,
+    hcloud_server.workload,
+  ]
+
+  triggers = {
+    volume_id   = hcloud_volume.staging_postgres.id
+    workload_id = hcloud_server.workload.id
+  }
+
+  connection {
+    type         = "ssh"
+    host         = "10.0.1.101"
+    user         = "root"
+    agent        = true
+    bastion_host = var.master_ip
+    bastion_user = "root"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "mkdir -p /mnt/staging-postgres",
+      "grep -q '/mnt/staging-postgres' /etc/fstab || echo '/dev/disk/by-id/scsi-0HC_Volume_${hcloud_volume.staging_postgres.id} /mnt/staging-postgres ext4 defaults,nofail 0 2' >> /etc/fstab",
+      "mountpoint -q /mnt/staging-postgres || mount /mnt/staging-postgres",
+    ]
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -190,7 +250,7 @@ module "staging" {
   scraper_node_selector = { "role" = "scraper" }
   postgres_host_path    = "/mnt/staging-postgres"
 
-  depends_on = [null_resource.k3s_agent, hcloud_volume_attachment.staging_postgres]
+  depends_on = [null_resource.k3s_agent, null_resource.mount_staging_postgres_volume]
 }
 
 # ---------------------------------------------------------------------------
@@ -225,5 +285,5 @@ module "production" {
   scraper_node_selector = { "role" = "scraper" }
   postgres_host_path    = "/mnt/prod-postgres"
 
-  depends_on = [module.staging, hcloud_volume_attachment.prod_postgres]
+  depends_on = [module.staging, null_resource.mount_prod_postgres_volume]
 }

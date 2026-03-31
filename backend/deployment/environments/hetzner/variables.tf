@@ -41,6 +41,11 @@ variable "k3s_version" {
   default = "v1.31.4+k3s1"
 }
 
+variable "master_ip" {
+  type        = string
+  description = "Public IP of the zysk K3s master node (bastion for SSH to workload)"
+}
+
 # ---------------------------------------------------------------------------
 # Server sizing
 # ---------------------------------------------------------------------------

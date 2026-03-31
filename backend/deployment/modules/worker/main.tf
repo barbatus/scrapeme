@@ -62,6 +62,11 @@ variable "memory_limit" {
   default = "3Gi"
 }
 
+variable "replicas" {
+  type    = number
+  default = 1
+}
+
 variable "node_selector" {
   type    = map(string)
   default = {}
@@ -88,7 +93,7 @@ resource "kubernetes_deployment" "worker" {
   }
 
   spec {
-    replicas = 1
+    replicas = var.replicas
 
     selector {
       match_labels = {
