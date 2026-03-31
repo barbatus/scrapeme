@@ -550,18 +550,18 @@ files = [
 
 [[package]]
 name = "blessed"
-version = "1.33.0"
+version = "1.38.0"
 description = "Easy, practical library for making terminal apps, by providing an elegant, well-documented interface to Colors, Keyboard input, and screen Positioning capabilities."
 optional = false
 python-versions = ">=3.8"
 groups = ["main"]
 files = [
-    {file = "blessed-1.33.0-py3-none-any.whl", hash = "sha256:1bc8ecac6d139286ea51ec1683433528ce75b0c60db77b7d881112bf9fc85b0f"},
-    {file = "blessed-1.33.0.tar.gz", hash = "sha256:c732a1043042d84f411423a1a7b74643e1dd3a2271bd6e5955682dd4a321b0ef"},
+    {file = "blessed-1.38.0-py3-none-any.whl", hash = "sha256:905884ae650e41284fa4fd7d0c3eed5e5b4a42be8c2bfb24c90d79fbf26a1490"},
+    {file = "blessed-1.38.0.tar.gz", hash = "sha256:89ce6ec6567f7aced0716b73577b7a1702eb23c667838bb46d7d9bd48c36d1b3"},
 ]
 
 [package.dependencies]
-jinxed = {version = ">=1.1.0", markers = "platform_system == \"Windows\""}
+jinxed = {version = ">=1.4.0", markers = "platform_system == \"Windows\""}
 wcwidth = ">=0.6"
 
 [package.extras]
@@ -785,20 +785,18 @@ develop = ["aiomisc-pytest", "coveralls", "pylama[toml]", "pytest", "pytest-cov"
 
 [[package]]
 name = "camoufox"
-version = "0.4.11"
+version = "0.5.0"
 description = "Wrapper around Playwright to help launch Camoufox"
 optional = false
-python-versions = "<4.0,>=3.8"
+python-versions = "^3.10"
 groups = ["main"]
-files = [
-    {file = "camoufox-0.4.11-py3-none-any.whl", hash = "sha256:83864d434d159a7566990aa6524429a8d1a859cbf84d2f64ef4a9f29e7d2e5ff"},
-    {file = "camoufox-0.4.11.tar.gz", hash = "sha256:0a2c9d24ac5070c104e7c2b125c0a3937f70efa416084ef88afe94c32a72eebe"},
-]
+files = []
+develop = false
 
 [package.dependencies]
-browserforge = ">=1.2.1,<2.0.0"
-click = "*"
-geoip2 = {version = "*", optional = true, markers = "extra == \"geoip\""}
+browserforge = "^1.2.4"
+geoip2 = {version = "*", optional = true}
+inquirer = "*"
 language-tags = "*"
 lxml = "*"
 numpy = "*"
@@ -808,13 +806,22 @@ playwright = "*"
 pysocks = "*"
 pyyaml = "*"
 requests = "*"
+rich = "*"
+rich-click = "*"
 screeninfo = "*"
-tqdm = "*"
 typing_extensions = "*"
 ua_parser = "*"
 
 [package.extras]
 geoip = ["geoip2"]
+gui = ["PySide6"]
+
+[package.source]
+type = "git"
+url = "https://github.com/barbatus/camoufox.git"
+reference = "HEAD"
+resolved_reference = "4668c04c12b45cf58433cca1f3edc63e6a2ed57d"
+subdirectory = "pythonlib"
 
 [[package]]
 name = "capsolver"
@@ -1203,40 +1210,6 @@ prompt-toolkit = ">=3.0.36"
 
 [package.extras]
 testing = ["pytest (>=7.2.1)", "pytest-cov (>=4.0.0)", "tox (>=4.4.3)"]
-
-[[package]]
-name = "cloverlabs-camoufox"
-version = "0.5.5"
-description = "Experimental version of the wrapper around Playwright to help launch Camoufox"
-optional = false
-python-versions = "<4.0,>=3.10"
-groups = ["main"]
-files = [
-    {file = "cloverlabs_camoufox-0.5.5-py3-none-any.whl", hash = "sha256:19ef54be6a437f3f958dd7103c9e970c2deb0c242cccfc8251916101fe337227"},
-    {file = "cloverlabs_camoufox-0.5.5.tar.gz", hash = "sha256:4f330719e2ad21d94c9f4fae108a074e07dddfadbb1e2243d1d67621a3dbfed7"},
-]
-
-[package.dependencies]
-browserforge = ">=1.2.4,<2.0.0"
-inquirer = "*"
-language-tags = "*"
-lxml = "*"
-numpy = "*"
-orjson = "*"
-platformdirs = "*"
-playwright = "*"
-pysocks = "*"
-pyyaml = "*"
-requests = "*"
-rich = "*"
-rich-click = "*"
-screeninfo = "*"
-typing_extensions = "*"
-ua_parser = "*"
-
-[package.extras]
-geoip = ["geoip2"]
-gui = ["PySide6"]
 
 [[package]]
 name = "cohere"
@@ -2862,15 +2835,15 @@ i18n = ["Babel (>=2.7)"]
 
 [[package]]
 name = "jinxed"
-version = "1.3.0"
+version = "1.4.0"
 description = "Jinxed Terminal Library"
 optional = false
 python-versions = "*"
 groups = ["main"]
 markers = "platform_system == \"Windows\""
 files = [
-    {file = "jinxed-1.3.0-py2.py3-none-any.whl", hash = "sha256:b993189f39dc2d7504d802152671535b06d380b26d78070559551cbf92df4fc5"},
-    {file = "jinxed-1.3.0.tar.gz", hash = "sha256:1593124b18a41b7a3da3b078471442e51dbad3d77b4d4f2b0c26ab6f7d660dbf"},
+    {file = "jinxed-1.4.0-py2.py3-none-any.whl", hash = "sha256:95876a8b270081b8e28a9bbcbabe4fa98327faa91102526f724ed1904f9a55ac"},
+    {file = "jinxed-1.4.0.tar.gz", hash = "sha256:8f7801a10799de39e509eb5abc6d131ee169c1ce4fd5d568aa85b5f56ed58068"},
 ]
 
 [package.dependencies]
@@ -7675,4 +7648,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "873cdab5175b70fda275ae9fb1260fd9fb78a8c07cd401bfce78f6cb0193faac"
+content-hash = "71c7fa4b06834575bc6e1e54fcf1af1fbc496ddec99664dc0eff0c1dca6cbaa7"

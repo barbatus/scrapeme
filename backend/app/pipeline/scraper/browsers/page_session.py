@@ -13,18 +13,15 @@ if TYPE_CHECKING:
     from hrequests.parser import Element
     from playwright.async_api import BrowserContext, Page
 
-    from app.pipeline.scraper.browsers.camoufox_browser import BrowserInstance
-
 WaitUntil = Literal["commit", "domcontentloaded", "load", "networkidle"]
 
 
 class BrowserPageSession:
-    """Async wrapper around a Playwright page + context pair, with reference to its browser."""
+    """Async wrapper around a Playwright page + context pair."""
 
-    def __init__(self, page: Page, context: BrowserContext, *, browser: BrowserInstance | None = None) -> None:
+    def __init__(self, page: Page, context: BrowserContext) -> None:
         self._page = page
         self.context = context
-        self.browser = browser
         self.status_code: int | None = None
 
     async def goto(

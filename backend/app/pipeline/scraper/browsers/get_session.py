@@ -9,32 +9,44 @@ if TYPE_CHECKING:
 
 from app.settings import settings
 
-from .camoufox_browser import CamoufoxBrowserPool, ProxyAuth
+from .camoufox_browser import MAX_MEMORY_MB, CamoufoxBrowser, ProxyAuth
 from .cdp_session import CDPBrowserPool
 
 logger = logging.getLogger(__name__)
 
-BrowserSession = CamoufoxBrowserPool | CDPBrowserPool
+BrowserSession = CamoufoxBrowser | CDPBrowserPool
 
-_camoufox_pool: CamoufoxBrowserPool | None = None
+_camoufox: CamoufoxBrowser | None = None
 _cdp_pool: CDPBrowserPool | None = None
 
 
 def get_camoufox(
     use_headless: bool = False,
     browser_state: StorageState | None = None,
-) -> CamoufoxBrowserPool:
-    """Get or create the camoufox browser pool singleton."""
-    global _camoufox_pool
-    if _camoufox_pool is not None:
-        return _camoufox_pool
+) -> CamoufoxBrowser:
+    """Get or create the camoufox browser singleton.
 
-    _camoufox_pool = CamoufoxBrowserPool(
+    Restarts the browser if its process tree exceeds MAX_MEMORY_MB.
+    """
+    global _camoufox
+
+    if _camoufox is not None:
+        mem = _camoufox.memory_mb()
+        if mem > MAX_MEMORY_MB:
+            logger.warning("camoufox.memory_restart rss=%.0fMB limit=%dMB", mem, MAX_MEMORY_MB)
+            with suppress(Exception):
+                _camoufox.close()
+            _camoufox = None
+
+    if _camoufox is not None:
+        return _camoufox
+
+    _camoufox = CamoufoxBrowser(
         proxy_auth=ProxyAuth(username=settings.proxy_username, key=settings.proxy_pwd),
         use_headless=use_headless,
         browser_state=browser_state,
     )
-    return _camoufox_pool
+    return _camoufox
 
 
 def get_cdp_pool() -> CDPBrowserPool | None:
@@ -51,11 +63,11 @@ def get_cdp_pool() -> CDPBrowserPool | None:
 
 
 def close_cached_browsers() -> None:
-    global _camoufox_pool, _cdp_pool
-    if _camoufox_pool is not None:
+    global _camoufox, _cdp_pool
+    if _camoufox is not None:
         with suppress(Exception):
-            _camoufox_pool.close()
-        _camoufox_pool = None
+            _camoufox.close()
+        _camoufox = None
     if _cdp_pool is not None:
         with suppress(Exception):
             _cdp_pool.close()

@@ -67,7 +67,7 @@ class CDPBrowserPool(BlockingRoutesMixin):
         """Borrow a context from pool and create a page."""
         ctx = await self._pool.get()
         page = await ctx.new_page()
-        return BrowserPageSession(page, ctx, browser=None)
+        return BrowserPageSession(page, ctx)
 
     async def async_release_page(self, page: BrowserPageSession) -> None:
         """Close page and return context to pool."""

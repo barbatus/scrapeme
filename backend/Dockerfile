@@ -5,11 +5,14 @@ ENV PYTHONUNBUFFERED=1 \
     POETRY_VERSION=1.8.4 \
     POETRY_HOME="/opt/poetry" \
     POETRY_NO_INTERACTION=1 \
-    POETRY_VIRTUALENVS_CREATE=false
+    POETRY_VIRTUALENVS_CREATE=false \
+    CAMOUFOX_PATH=/opt/camoufox/camoufox-bin \
+    CAMOUFOX_VERSION=146
 
 # System dependencies for browser automation
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    unzip \
     xvfb \
     libglib2.0-0 \
     libgtk-3-0 \
@@ -45,13 +48,19 @@ COPY pyproject.toml poetry.lock* ./
 RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
-# Download Camoufox browser binary (prerelease alpha)
-RUN python -m camoufox sync \
-    && python -m camoufox set official/prerelease \
-    && echo "y" | python -m camoufox fetch
-
 # Download hrequests CGO library at build time
 RUN python -c "import hrequests; hrequests.firefox.Session()" 2>/dev/null || true
+
+# Download Camoufox v146 binary directly, rename fontconfig, apply patches
+COPY scripts/patch_camoufox.py /tmp/patch_camoufox.py
+RUN ARCH=$(dpkg --print-architecture | sed 's/amd64/x86_64/') \
+    && mkdir -p /opt/camoufox \
+    && curl -sL "https://github.com/barbatus/camoufox/releases/download/v146.0.1-alpha.25/camoufox-146.0.1-alpha.25-lin.${ARCH}.zip" -o /tmp/cf.zip \
+    && unzip -qo /tmp/cf.zip -d /opt/camoufox \
+    && rm /tmp/cf.zip \
+    && mv /opt/camoufox/fontconfig /opt/camoufox/fontconfigs \
+    && python /tmp/patch_camoufox.py \
+    && rm /tmp/patch_camoufox.py
 
 COPY . .
 

@@ -77,7 +77,7 @@ async def scrape_md(
 
         page = await browser.async_new_page(use_proxy=config.use_proxy)
 
-        await page.goto(config.url, wait_until="domcontentloaded")
+        await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
         await asyncio.sleep(config.wait_dom_sec)
 
         await accept_all_cookies(page)
