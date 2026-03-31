@@ -135,7 +135,7 @@ class CamoufoxBrowser:
     def pid(self) -> int | None:
         """PID of the browser process, or None if not running."""
         try:
-            return self._engine.playwright._connection._transport._proc.pid  # type: ignore[attr-defined]
+            return self._engine.playwright._connection._transport._proc.pid  # type: ignore[attr-defined, no-any-return]
         except Exception:
             return None
 
@@ -147,13 +147,12 @@ class CamoufoxBrowser:
     async def async_new_page(self, *, use_proxy: bool = False) -> BrowserPageSession:
         if self._browser is None:
             raise RuntimeError("Browser not started")
-        ctx_kwargs: dict[str, object] = {
-            "ignore_https_errors": True,
-            "extra_http_headers": {"accept-encoding": "identity"},
-        }
-        if use_proxy and self._proxy:
-            ctx_kwargs["proxy"] = self._proxy.to_playwright()
-        ctx = await self._browser.new_context(**ctx_kwargs)
+        proxy = self._proxy.to_playwright() if use_proxy and self._proxy else None
+        ctx = await self._browser.new_context(
+            ignore_https_errors=True,
+            extra_http_headers={"accept-encoding": "identity"},
+            proxy=proxy,
+        )
         page = await ctx.new_page()
         return BrowserPageSession(page, ctx)
 

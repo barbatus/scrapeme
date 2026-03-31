@@ -37,7 +37,6 @@ from app.pipeline.search import parse_search_html
 from app.pipeline.tasks import BatchExtractionResult
 from app.pipeline.tools import (
     enqueue_batch_extraction,
-    enqueue_scrape,
     enqueue_scrape_batch,
     get_task_result,
     is_task_ready,
@@ -107,8 +106,8 @@ class ScrapeState(BaseModel):
 
     # Search phase tracking
     search_task_id: str | None = None
-    search_engine: Literal["google", "bing"] = "google"
     search_attempts: list[SearchStats] = Field(default_factory=list)
+    search_engine_used: str | None = None
     # URLs discovered by search
     found_urls: list[str] = Field(default_factory=list)
 
@@ -198,83 +197,79 @@ class RouteNode(BaseNode[ScrapeState, None, ScrapeOutput]):
         return DispatchScrape()
 
 
-def _dispatch_search_scrape(
-    *,
-    execution_id: str,
-    search_engine: Literal["google", "bing"],
-    search: str,
-) -> str:
-    url_template = GOOGLE_SEARCH_URL if search_engine == "google" else BING_SEARCH_URL
-    search_url = url_template.format(query=quote_plus(search))
-
-    priority = _get_task_priority(execution_id)
-    task_id = enqueue_scrape(
-        search_url,
-        use_proxy=True,
-        use_headless=False,
-        use_cache=False,
-        max_retry=3,
-        min_markdown_length=200,
-        priority=priority,
+def _parse_engine_result(
+    result: BrowserScrapeResult,
+    engine: Literal["google", "bing"],
+    state: ScrapeState,
+) -> list[str]:
+    captcha_solved = any(c.status == ChallengeStatus.SOLVED for c in result.challenges)
+    state.search_attempts.append(
+        SearchStats(
+            engine=engine,
+            url=result.url,
+            duration_sec=result.duration_sec,
+            proxy_used=result.proxy_used,
+            cdp_used=result.cdp_used,
+            captcha_solved=captcha_solved,
+        )
     )
-    logger.info("graph.search.dispatched", extra={"engine": search_engine, "query": search})
-    return task_id
+    if result.error or not result.html:
+        return []
+    search_results = parse_search_html(result.html, engine=engine)
+    return [r.url for r in search_results[: state.search_limit]]
 
 
 class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
-    """Scrape a search engine, parse results with LLM, and populate state.urls.
+    """Scrape Google and Bing in one batch task, prefer Google, fall back to Bing.
 
-    Phase 1: enqueue search scrape.
-    Phase 2: drain result, parse with LLM, set URLs.
-    Falls back to Bing if Google scrape fails or returns empty results.
+    Phase 1: dispatch a single scrape task with search URLs.
+    Phase 2: drain results, parse both, pick winner.
     """
 
     async def run(self, ctx: GraphRunContext[ScrapeState]) -> SearchNode | DispatchScrape | End[ScrapeOutput]:
         state = ctx.state
+        query = state.search or ""
 
-        # Phase 1: dispatch search scrape
+        # Phase 1: dispatch both engines in a single batch task
         if state.search_task_id is None:
-            state.search_task_id = _dispatch_search_scrape(
-                execution_id=state.execution_id,
-                search_engine=state.search_engine,
-                search=state.search or "",
+            google_url = GOOGLE_SEARCH_URL.format(query=quote_plus(query))
+            bing_url = BING_SEARCH_URL.format(query=quote_plus(query))
+            priority = _get_task_priority(state.execution_id)
+            state.search_task_id = enqueue_scrape_batch(
+                [google_url, bing_url],
+                use_proxy=True,
+                max_retry=3,
+                min_markdown_length=200,
+                priority=priority,
             )
+            logger.info("graph.search.dispatched", extra={"query": query})
             return SearchNode()
 
-        # Phase 2: drain and parse
-        task_id = state.search_task_id
-        if not is_task_ready(task_id):
+        # Phase 2: drain and pick winner
+        if not is_task_ready(state.search_task_id):
             return SearchNode()
 
         try:
-            batch = get_task_result(task_id, BatchScrapeResult)
-            result = batch.results[0]
-            captcha_solved = any(c.status == ChallengeStatus.SOLVED for c in result.challenges)
-            state.search_attempts.append(
-                SearchStats(
-                    engine=state.search_engine,
-                    url=result.url,
-                    duration_sec=result.duration_sec,
-                    proxy_used=result.proxy_used,
-                    cdp_used=result.cdp_used,
-                    captcha_solved=captcha_solved,
-                )
-            )
-            html = result.html
+            batch = get_task_result(state.search_task_id, BatchScrapeResult)
         except Exception as e:
-            logger.warning("graph.search.scrape_failed", extra={"engine": state.search_engine, "error": str(e)})
-            if state.search_engine == "google":
-                logger.info("graph.search.fallback_to_bing")
-                state.search_engine = "bing"
-                state.search_task_id = None
-                return SearchNode()
-            logger.error("graph.search.both_failed", extra={"query": state.search})
+            logger.error("graph.search.task_failed", extra={"error": str(e)})
             return End(ScrapeOutput(scrapes=[]))
 
-        search_results = parse_search_html(html, engine=state.search_engine)
-        urls = [r.url for r in search_results[: state.search_limit]]
-        if not urls:
-            logger.warning("graph.search.no_results", extra={"query": state.search})
+        google_result = batch.results[0]
+        bing_result = batch.results[1]
+
+        google_urls = _parse_engine_result(google_result, "google", state)
+        bing_urls = _parse_engine_result(bing_result, "bing", state)
+
+        # Prefer Google; fall back to Bing
+        if google_urls:
+            urls, result = google_urls, google_result
+            state.search_engine_used = "google"
+        elif bing_urls:
+            urls, result = bing_urls, bing_result
+            state.search_engine_used = "bing"
+        else:
+            logger.warning("graph.search.no_results", extra={"query": query})
             return End(ScrapeOutput(scrapes=[]))
 
         state.scrape_results_by_url[result.url] = result
@@ -482,10 +477,11 @@ def _build_output(state: ScrapeState) -> ScrapeOutput:
     # Scrapes — directly passed URLs
     scrapes = [_build_scrape_item(u, state) for u in state.urls if u not in found_url_set]
 
+    winning_stats = next((s for s in state.search_attempts if s.engine == state.search_engine_used), None)
     return ScrapeOutput(
         search=search_results,
         scrapes=scrapes,
-        search_stats=state.search_attempts,
+        search_stats=winning_stats,
         ai_usage=state.ai_usage if state.ai_usage.by_model else None,
     )
 

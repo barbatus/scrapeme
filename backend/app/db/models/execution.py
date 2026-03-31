@@ -90,7 +90,7 @@ class SearchStats(BaseModel):
 class ScrapeResult(BaseModel):
     search: list[ScrapeResponseItem] | None = None
     scrapes: list[ScrapeResponseItem]
-    search_stats: list[SearchStats] = []
+    search_stats: SearchStats | None = None
     ai_usage: AIUsageStats | None = None
 
 

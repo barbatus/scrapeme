@@ -28,6 +28,7 @@ from app.services.graph_execution_service import graph_execution_service
 
 logger = logging.getLogger(__name__)
 
+TICK_INTERVAL_SEC: int = 1
 POLL_TICK_SEC: int = 5
 STALE_TICK_THRESHOLD_SEC: int = 120
 
@@ -189,11 +190,12 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
             return {"execution_id": execution_id, "done": True}
 
         next_node_name = type(node_or_end).__name__
+        is_polling = next_node_name == current_node
         graph_execution_service.save_state(
             execution_id,
             state.model_dump(mode="json"),
             current_node=next_node_name,
-            current_node_progress=state.current_node_progress,
+            current_node_progress=state.current_node_progress if is_polling else 0,
             progress=state.progress,
         )
 
@@ -204,7 +206,7 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
             task_id=_tick_task_id(execution_id),
             queue="admin",
             priority=0,
-            countdown=POLL_TICK_SEC,
+            countdown=POLL_TICK_SEC if is_polling else TICK_INTERVAL_SEC,
         )
 
         return {"execution_id": execution_id, "done": False, "next_node": next_node_name}

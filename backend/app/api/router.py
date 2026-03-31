@@ -59,11 +59,9 @@ def _to_result_response(result: ScrapeResult) -> ScrapeResultResponse:
     )
     search_stats = None
     if result.search_stats:
-        last = result.search_stats[-1]
-        total_duration = round(sum(s.duration_sec or 0 for s in result.search_stats), 2)
         search_stats = SearchStatsResponse(
-            engine_used=last.engine,
-            duration_sec=total_duration,
+            engine_used=result.search_stats.engine,
+            duration_sec=result.search_stats.duration_sec,
         )
     return ScrapeResultResponse(
         search=[_to_response_item(i) for i in result.search] if result.search else None,
