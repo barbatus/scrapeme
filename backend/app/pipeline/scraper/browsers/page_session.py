@@ -23,7 +23,7 @@ class BrowserPageSession:
     """Async wrapper around a Playwright page + context pair."""
 
     def __init__(self, page: Page, context: BrowserContext) -> None:
-        self._page = page
+        self.page = page
         self.context = context
         self.status_code: int | None = None
 
@@ -34,7 +34,7 @@ class BrowserPageSession:
         timeout: float = 60_000,
         wait_until: WaitUntil = "domcontentloaded",
     ) -> object:
-        resp = await self._page.goto(url, timeout=timeout, wait_until=wait_until)
+        resp = await self.page.goto(url, timeout=timeout, wait_until=wait_until)
         self.status_code = resp.status if resp else None
         return resp
 
@@ -44,13 +44,13 @@ class BrowserPageSession:
         timeout: float = 5_000,
     ) -> None:
         with suppress(Exception):
-            await self._page.wait_for_load_state(state, timeout=timeout)
+            await self.page.wait_for_load_state(state, timeout=timeout)
 
     async def get_content(self) -> str:
-        return await self._page.content()
+        return await self.page.content()
 
     def get_url(self) -> str:
-        return self._page.url
+        return self.page.url
 
     async def get_html(self) -> hrequests.parser.HTML:
         content = await self.get_content()
@@ -58,7 +58,7 @@ class BrowserPageSession:
 
     async def evaluate(self, script: str, arg: str | None = None) -> object:
         try:
-            return await self._page.evaluate(script, arg=arg)
+            return await self.page.evaluate(script, arg=arg)
         except Exception as e:
             raise JavascriptException("Javascript eval exception") from e
 
@@ -71,11 +71,11 @@ class BrowserPageSession:
         return html.find_all(selector)
 
     async def click(self, selector: str, timeout: float = 5_000) -> None:
-        await self._page.click(selector, timeout=timeout)
+        await self.page.click(selector, timeout=timeout)
 
     async def mouse_hold(self, x: float, y: float, duration: float = 10) -> None:
-        await self._page.mouse.move(x, y)
-        await self._page.mouse.down()
+        await self.page.mouse.move(x, y)
+        await self.page.mouse.down()
         # Simulate subtle human-like movement during hold
         elapsed = 0.0
         while elapsed < duration:
@@ -84,19 +84,19 @@ class BrowserPageSession:
             elapsed += step
             dx = _sysrand.uniform(-2, 2)
             dy = _sysrand.uniform(-2, 2)
-            await self._page.mouse.move(x + dx, y + dy)
-        await self._page.mouse.up()
+            await self.page.mouse.move(x + dx, y + dy)
+        await self.page.mouse.up()
 
     async def inject_cookies(self, cookies: Sequence[SetCookieParam]) -> None:
         if self.context is not None:
             await self.context.add_cookies(cookies)
 
     async def set_content(self, html: str) -> None:
-        await self._page.set_content(html)
+        await self.page.set_content(html)
 
     async def close(self) -> None:
         """Close page and its context."""
         with suppress(Exception):
-            await self._page.close()
+            await self.page.close()
         with suppress(Exception):
             await self.context.close()

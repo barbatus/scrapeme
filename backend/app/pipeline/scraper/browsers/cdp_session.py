@@ -73,7 +73,7 @@ class CDPBrowserPool(BlockingRoutesMixin):
         """Close page and return context to pool."""
         ctx = page.context
         with suppress(Exception):
-            await page._page.close()
+            await page.page.close()
         self._pool.put_nowait(ctx)
 
     def execute(self, coro: Coroutine[Any, Any, Any]) -> Any:

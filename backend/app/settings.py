@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     captcha_token: str  # 2captcha API key
     cdp_url: str  # CDP WebSocket endpoint
 
+    # FingerprintJS Pro (bot detection testing)
+    fpjs_public_key: str = ""
+    fpjs_secret_key: str = ""
+    fpjs_region: str = "eu"
+
     # Observability
     sentry_dsn: str = ""
     logfire_token: str = ""
