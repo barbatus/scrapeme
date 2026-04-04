@@ -268,10 +268,10 @@ module "scrape_worker" {
   beat_enabled      = false
   config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
   image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
-  cpu_request       = "1"
-  cpu_limit         = "2"
+  cpu_request       = "2"
+  cpu_limit         = "3"
   memory_request    = "2Gi"
-  memory_limit      = "3100Mi"
+  memory_limit      = "3584Mi"
   node_selector     = var.scraper_node_selector
 }
 
