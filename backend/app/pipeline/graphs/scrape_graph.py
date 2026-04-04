@@ -240,6 +240,7 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
                 use_proxy=True,
                 max_retry=3,
                 min_markdown_length=200,
+                timeout=20,
                 priority=priority,
             )
             logger.info("graph.search.dispatched", extra={"query": query})

@@ -19,9 +19,11 @@ from app.pipeline.scraper.browsers.get_session import BrowserSession
 if TYPE_CHECKING:
     from playwright.async_api import StorageState
 from app.pipeline.scraper.browsers.page_session import BrowserPageSession
+from app.pipeline.scraper.consent_cookies import CONSENT_COOKIES
 from app.pipeline.scraper.exceptions import BotDetectedException
 from app.pipeline.scraper.helpers import ScrapeStats
 from app.pipeline.scraper.solvers import (
+    ChallengeResult,
     accept_all_cookies,
     detect_bot,
     solve_challenges,
@@ -61,6 +63,66 @@ def html_to_markdown(html: str) -> str:
     return text.strip()
 
 
+async def _detect_and_solve_bot(
+    page: BrowserPageSession,
+    *,
+    url: str,
+    domain: str,
+    config: ScraperConfig,
+    start_time: float,
+    retry_attempt: int,
+    attempt: int = 0,
+) -> list[ChallengeResult]:
+    """Detect bot protection and attempt to solve. Recurses once on failure."""
+    blocked = await detect_bot(page)
+    if not blocked:
+        return []
+
+    if attempt >= 1:
+        duration = round(monotonic() - start_time, 2)
+        raise BotDetectedException(
+            config.url,
+            f"Bot detected: {blocked}",
+            ScrapeStats(duration_sec=duration, proxy_used=config.use_proxy, attempts=retry_attempt),
+            config=config,
+        )
+
+    # Wait for challenge elements to render
+    await asyncio.sleep(2)
+    challenges = await solve_challenges(page, url=url, domain=domain)
+
+    return challenges + await _detect_and_solve_bot(
+        page,
+        url=url,
+        domain=domain,
+        config=config,
+        start_time=start_time,
+        retry_attempt=retry_attempt,
+        attempt=attempt + 1,
+    )
+
+
+async def _extract_page_content(
+    page: BrowserPageSession,
+    *,
+    max_attempts: int = 3,
+) -> tuple[str, str, str]:
+    """Extract URL, domain, and HTML from page. Retries on mid-navigation errors."""
+    last_err: Exception = RuntimeError("No attempts made")
+    for attempt in range(max_attempts):
+        try:
+            url = str(await page.evaluate("window.location.href;"))
+            domain = parse_domain(url)
+            html = await page.get_content()
+            return url, domain, html
+        except Exception as e:
+            last_err = e
+            if "navigating" not in str(e) or attempt >= max_attempts - 1:
+                raise
+            await page.wait_for_load_state("load")
+    raise last_err
+
+
 async def scrape_md(
     *,
     config: ScraperConfig,
@@ -76,37 +138,34 @@ async def scrape_md(
         logger.info("scrape.start", extra={"url": config.url, "retry_attempt": retry_attempt})
 
         page = await browser.async_new_page(use_proxy=config.use_proxy)
+        try:
+            await page.inject_cookies(CONSENT_COOKIES)
+        except Exception:
+            logger.debug("scrape.consent_cookies_skipped", extra={"url": config.url})
 
         await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
         await asyncio.sleep(config.wait_dom_sec)
-
-        await accept_all_cookies(page)
+        await page.wait_for_load_state("load")
 
         url = str(await page.evaluate("window.location.href;"))
         domain = parse_domain(url)
 
-        # Handle bot protection
-        challenges = await solve_challenges(page, url=url, domain=domain)
+        challenges = await _detect_and_solve_bot(
+            page,
+            url=url,
+            domain=domain,
+            config=config,
+            start_time=start_time,
+            retry_attempt=retry_attempt,
+        )
 
-        html = await page.get_content()
+        # Handle cookie consent
+        await accept_all_cookies(page)
+
+        url, domain, html = await _extract_page_content(page)
         markdown = html_to_markdown(html)
 
         duration = round(monotonic() - start_time, 2)
-        stats = ScrapeStats(
-            duration_sec=duration,
-            proxy_used=config.use_proxy,
-            attempts=retry_attempt,
-            challenges=challenges,
-        )
-
-        blocked = await detect_bot(page)
-        if blocked:
-            raise BotDetectedException(
-                config.url,
-                f"Bot detected: {blocked}",
-                stats,
-                config=config,
-            )
 
         if on_validate:
             on_validate(markdown)
@@ -231,7 +290,7 @@ class ScraperConfig:
     use_cdp: bool = False
     skip_cdp: bool = False
     timeout: int = 10
-    wait_dom_sec: int = 3
+    wait_dom_sec: int = 1
     browser_state: dict[str, object] | None = None
 
     def copy_with(

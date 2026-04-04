@@ -59,6 +59,7 @@ def scrape_pages(
     max_retry: int = 3,
     skip_cdp: bool = False,
     min_markdown_length: int = 100,
+    timeout: int | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     domains = [parse_domain(url) for url in urls]
     domain_states = domain_state_service.load(*domains)
@@ -67,7 +68,7 @@ def scrape_pages(
 
     def make_config(url: str) -> ScraperConfig:
         ds = domain_states.get(parse_domain(url))
-        return ScraperConfig(
+        cfg = ScraperConfig(
             url=url,
             max_retry=max_retry,
             use_proxy=use_proxy or (ds.proxy_used if ds else False),
@@ -76,6 +77,9 @@ def scrape_pages(
             skip_cdp=skip_cdp,
             browser_state=ds.browser_state if ds else None,
         )
+        if timeout is not None:
+            cfg = cfg.copy_with(timeout=timeout)
+        return cfg
 
     def validate(cfg: ScraperConfig) -> Callable[[str], None]:
         def check(markdown: str) -> None:

@@ -58,21 +58,25 @@ def enqueue_scrape_batch(
     max_retry: int = 3,
     skip_cdp: bool = False,
     min_markdown_length: int = 100,
+    timeout: int | None = None,
     priority: int = 50,
 ) -> str:
     """Enqueue a scrape_pages task for a batch of URLs."""
     from app.pipeline.scrape_tasks import scrape_pages
 
     task_id = f"scrape_batch:{uuid.uuid4().hex[:24]}"
+    kwargs: dict[str, object] = {
+        "urls": urls,
+        "use_proxy": use_proxy,
+        "use_headless": use_headless,
+        "max_retry": max_retry,
+        "skip_cdp": skip_cdp,
+        "min_markdown_length": min_markdown_length,
+    }
+    if timeout is not None:
+        kwargs["timeout"] = timeout
     scrape_pages.apply_async(
-        kwargs={
-            "urls": urls,
-            "use_proxy": use_proxy,
-            "use_headless": use_headless,
-            "max_retry": max_retry,
-            "skip_cdp": skip_cdp,
-            "min_markdown_length": min_markdown_length,
-        },
+        kwargs=kwargs,
         task_id=task_id,
         priority=priority,
         queue="scrape",

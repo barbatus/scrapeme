@@ -48,19 +48,32 @@ COPY pyproject.toml poetry.lock* ./
 RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
-# Download hrequests CGO library at build time
-RUN python -c "import hrequests; hrequests.firefox.Session()" 2>/dev/null || true
-
-# Download Camoufox v146 binary directly, rename fontconfig, apply patches
+# Pre-download all runtime dependencies so containers never fetch at startup:
+# 1. Camoufox v146 binary — download, rename fontconfig, apply patches, symlink to cache
 COPY scripts/patch_camoufox.py /tmp/patch_camoufox.py
 RUN ARCH=$(dpkg --print-architecture | sed 's/amd64/x86_64/') \
     && mkdir -p /opt/camoufox \
     && curl -sL "https://github.com/barbatus/camoufox/releases/download/v146.0.1-alpha.25/camoufox-146.0.1-alpha.25-lin.${ARCH}.zip" -o /tmp/cf.zip \
     && unzip -qo /tmp/cf.zip -d /opt/camoufox \
     && rm /tmp/cf.zip \
-    && mv /opt/camoufox/fontconfig /opt/camoufox/fontconfigs \
     && python /tmp/patch_camoufox.py \
-    && rm /tmp/patch_camoufox.py
+    && rm /tmp/patch_camoufox.py \
+    && mkdir -p /root/.cache/camoufox/browsers/official \
+    && ln -s /opt/camoufox /root/.cache/camoufox/browsers/official/146.0.1-alpha.25 \
+    && touch /root/.cache/camoufox/.0.5_FLAG \
+    && echo '{"version":"146.0.1","build":"alpha.25","prerelease":true}' > /opt/camoufox/version.json \
+    && python -m camoufox sync 2>/dev/null || true \
+    && python -m camoufox set official/prerelease/146.0.1-alpha.25 2>/dev/null || true
+
+# 2. UBO addon
+RUN python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"
+
+# 3. hrequests CGO library (delete corrupted QEMU build, re-download native)
+RUN python -c "\
+from pathlib import Path; \
+p = Path('/usr/local/lib/python3.12/site-packages/hrequests/bin'); \
+[f.unlink() for f in p.glob('hrequests-cgo-*')]" 2>/dev/null || true
+RUN python -c "import hrequests; hrequests.firefox.Session()" 2>/dev/null || true
 
 COPY . .
 

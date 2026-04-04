@@ -9,16 +9,20 @@ CHROME_WIN_UA: str = (
 )
 
 
-def build_proxy_string() -> str:
+def build_proxy_string() -> str | None:
     """Build a proxy string in host:port:user:pass format."""
+    if not settings.proxy_username or not settings.proxy_pwd:
+        return None
     return f"rp.evomi.com:1000:{settings.proxy_username}:{settings.proxy_pwd}"
 
 
-def build_sticky_proxy() -> tuple[str, dict[str, str]]:
+def build_sticky_proxy() -> tuple[str, dict[str, str]] | None:
     """Build a sticky proxy session (same IP for solve + fetch).
 
     Returns (capsolver_format, playwright_proxy_dict) or None.
     """
+    if not settings.proxy_username or not settings.proxy_pwd:
+        return None
     session_id = uuid.uuid4().hex[:8]
     user = settings.proxy_username
     sticky_pwd = f"{settings.proxy_pwd}_session-{session_id}_lifetime-120"

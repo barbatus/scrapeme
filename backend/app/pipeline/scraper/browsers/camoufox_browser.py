@@ -30,7 +30,7 @@ from .page_session import BrowserPageSession
 logger = logging.getLogger(__name__)
 
 OS_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
-MAX_MEMORY_MB = 2900
+MAX_MEMORY_MB = 3200
 
 
 def _process_tree_rss_mb(pid: int) -> float:
@@ -144,14 +144,14 @@ class CamoufoxBrowser:
         p = self.pid
         return _process_tree_rss_mb(p) if p else 0.0
 
-    async def async_new_page(self, *, use_proxy: bool = False) -> BrowserPageSession:
+    async def async_new_page(self, *, use_proxy: bool = False, accept_downloads: bool = False) -> BrowserPageSession:
         if self._browser is None:
             raise RuntimeError("Browser not started")
-        proxy = self._proxy.to_playwright() if use_proxy and self._proxy else None
         ctx = await self._browser.new_context(
             ignore_https_errors=True,
+            accept_downloads=accept_downloads,
+            proxy=self._proxy.to_playwright() if use_proxy and self._proxy else None,
             extra_http_headers={"accept-encoding": "identity"},
-            proxy=proxy,
         )
         page = await ctx.new_page()
         return BrowserPageSession(page, ctx)

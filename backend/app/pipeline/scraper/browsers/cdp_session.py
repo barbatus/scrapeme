@@ -32,8 +32,8 @@ class CDPBrowserPool(BlockingRoutesMixin):
         self._size = size
         self._loop = asyncio.new_event_loop()
         self._ready = Event()
-        self._failed = False
         self._closed = False
+        self._failed = False
         self._pool: asyncio.Queue[BrowserContext] = asyncio.Queue()
 
         self._thread = Thread(target=self._run_loop, name=f"CDPPool-{id(self)}", daemon=True)

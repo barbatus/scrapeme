@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 from collections.abc import Sequence
 from contextlib import suppress
 from typing import TYPE_CHECKING, Literal
@@ -14,6 +15,8 @@ if TYPE_CHECKING:
     from playwright.async_api import BrowserContext, Page
 
 WaitUntil = Literal["commit", "domcontentloaded", "load", "networkidle"]
+
+_sysrand = secrets.SystemRandom()
 
 
 class BrowserPageSession:
@@ -34,6 +37,14 @@ class BrowserPageSession:
         resp = await self._page.goto(url, timeout=timeout, wait_until=wait_until)
         self.status_code = resp.status if resp else None
         return resp
+
+    async def wait_for_load_state(
+        self,
+        state: Literal["domcontentloaded", "load", "networkidle"] = "load",
+        timeout: float = 5_000,
+    ) -> None:
+        with suppress(Exception):
+            await self._page.wait_for_load_state(state, timeout=timeout)
 
     async def get_content(self) -> str:
         return await self._page.content()
@@ -59,13 +70,21 @@ class BrowserPageSession:
         html = await self.get_html()
         return html.find_all(selector)
 
-    async def click(self, selector: str) -> None:
-        await self._page.click(selector)
+    async def click(self, selector: str, timeout: float = 5_000) -> None:
+        await self._page.click(selector, timeout=timeout)
 
     async def mouse_hold(self, x: float, y: float, duration: float = 10) -> None:
         await self._page.mouse.move(x, y)
         await self._page.mouse.down()
-        await asyncio.sleep(duration)
+        # Simulate subtle human-like movement during hold
+        elapsed = 0.0
+        while elapsed < duration:
+            step = _sysrand.uniform(0.3, 0.8)
+            await asyncio.sleep(step)
+            elapsed += step
+            dx = _sysrand.uniform(-2, 2)
+            dy = _sysrand.uniform(-2, 2)
+            await self._page.mouse.move(x + dx, y + dy)
         await self._page.mouse.up()
 
     async def inject_cookies(self, cookies: Sequence[SetCookieParam]) -> None:

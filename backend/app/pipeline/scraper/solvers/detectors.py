@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from markdownify import markdownify as md
@@ -79,10 +80,14 @@ async def detect_captcha(page: PageSession) -> str | None:
 
 
 async def detect_press_and_hold(page: PageSession) -> Element | None:
-    """Check if the page has a press-and-hold bot challenge."""
+    """Check if the page has a press-and-hold / PerimeterX bot challenge."""
+    px = await page.find_all("#px-captcha")
+    if px:
+        return px[0]
+    # Check for iframe-based challenge
     for el in await page.find_all("iframe"):
         if "human verification challenge" in (el.attrs.get("title") or "").casefold():
-            return el.parent
+            return el
     return None
 
 
@@ -93,7 +98,8 @@ async def accept_all_cookies(page: PageSession) -> None:
         txt = (el.text or el.attrs.get("value") or "").strip()
         if ACCEPT_RE.search(txt):
             url = str(await page.evaluate("window.location.href;"))
-            logger.info("scrape_helpers.cookie_accepted", extra={"url": url})
-            await page.click(el.css_path)
-            await asyncio.sleep(3)
+            with suppress(Exception):  # Click failed (element obscured, gone, etc.) — not critical
+                await page.click(el.css_path, timeout=5000)
+                await asyncio.sleep(1)
+                logger.info("scrape_helpers.cookie_accepted", extra={"url": url})
             break

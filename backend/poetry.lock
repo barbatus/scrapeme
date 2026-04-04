@@ -820,7 +820,7 @@ gui = ["PySide6"]
 type = "git"
 url = "https://github.com/barbatus/camoufox.git"
 reference = "HEAD"
-resolved_reference = "4668c04c12b45cf58433cca1f3edc63e6a2ed57d"
+resolved_reference = "fe9e5742d711ee0f11738bdd01a3f5d84e7fca45"
 subdirectory = "pythonlib"
 
 [[package]]
