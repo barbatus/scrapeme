@@ -33,7 +33,8 @@ kubectl -n "${NAMESPACE}" exec deploy/scrapeme-api -- alembic upgrade head
 
 # Restart workers
 echo "--- Restarting workers ---"
-kubectl -n "${NAMESPACE}" rollout restart deployment/scrapeme-agents deployment/scrapeme-scrape
+kubectl -n "${NAMESPACE}" rollout restart deployment/scrapeme-admin deployment/scrapeme-agents deployment/scrapeme-scrape
+kubectl -n "${NAMESPACE}" rollout status deployment/scrapeme-admin --timeout=180s
 kubectl -n "${NAMESPACE}" rollout status deployment/scrapeme-agents --timeout=180s
 kubectl -n "${NAMESPACE}" rollout status deployment/scrapeme-scrape --timeout=180s
 

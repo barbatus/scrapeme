@@ -232,6 +232,7 @@ module "staging" {
   rabbitmq_password  = var.staging_rabbitmq_password
   openrouter_api_key = var.openrouter_api_key
   capsolver_api_key  = var.capsolver_api_key
+  captcha_token      = var.captcha_token
   proxy_url          = var.proxy_url
   proxy_username     = var.proxy_username
   proxy_pwd          = var.proxy_pwd
@@ -267,6 +268,7 @@ module "production" {
   rabbitmq_password  = var.rabbitmq_password
   openrouter_api_key = var.openrouter_api_key
   capsolver_api_key  = var.capsolver_api_key
+  captcha_token      = var.captcha_token
   proxy_url          = var.proxy_url
   proxy_username     = var.proxy_username
   proxy_pwd          = var.proxy_pwd

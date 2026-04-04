@@ -12,7 +12,7 @@ from playwright._impl._api_structures import SetCookieParam
 
 if TYPE_CHECKING:
     from hrequests.parser import Element
-    from playwright.async_api import BrowserContext, Page
+    from playwright.async_api import BrowserContext, Page, Response
 
 WaitUntil = Literal["commit", "domcontentloaded", "load", "networkidle"]
 
@@ -26,6 +26,23 @@ class BrowserPageSession:
         self.page = page
         self.context = context
         self.status_code: int | None = None
+        self.traffic_bytes: int = 0
+        self._pending_sizes: list[asyncio.Task[None]] = []
+        context.on("response", self._on_response)
+
+    def _on_response(self, response: Response) -> None:
+        task = asyncio.ensure_future(self._record_size(response))
+        self._pending_sizes.append(task)
+
+    async def _record_size(self, response: Response) -> None:
+        with suppress(Exception):
+            sizes = await response.request.sizes()
+            self.traffic_bytes += sizes["responseBodySize"] + sizes["responseHeadersSize"]
+
+    async def flush_traffic(self) -> None:
+        if self._pending_sizes:
+            await asyncio.gather(*self._pending_sizes, return_exceptions=True)
+            self._pending_sizes.clear()
 
     async def goto(
         self,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
@@ -45,6 +46,7 @@ class ScrapeItemStatsResponse(BaseModel):
     cdp_used: bool = False
     cached: bool = False
     captcha_solved: bool = False
+    traffic_bytes: int = 0
 
 
 class ScrapeResponseItemResponse(BaseModel):
@@ -61,9 +63,23 @@ class AIUsageResponse(BaseModel):
     total_tokens: int = 0
 
 
-class SearchStatsResponse(BaseModel):
-    engine_used: str
+class SearchAttemptResponse(BaseModel):
+    engine: str
     duration_sec: float | None = None
+    proxy_used: bool = False
+    cdp_used: bool = False
+    traffic_bytes: int = 0
+
+
+class SearchStatsResponse(BaseModel):
+    engine_used: str | None = None
+    duration_sec: float | None = None
+
+
+class CostResponse(BaseModel):
+    scrape_cost: Decimal = Decimal(0)
+    ai_cost: Decimal = Decimal(0)
+    total_cost: Decimal = Decimal(0)
 
 
 class ScrapeResultResponse(BaseModel):
@@ -71,6 +87,7 @@ class ScrapeResultResponse(BaseModel):
     scrapes: list[ScrapeResponseItemResponse]
     search_stats: SearchStatsResponse | None = None
     ai_usage: AIUsageResponse | None = None
+    cost: CostResponse | None = None
 
 
 class ExecutionStatusResponse(BaseModel):

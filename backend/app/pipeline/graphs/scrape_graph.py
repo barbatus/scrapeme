@@ -211,6 +211,7 @@ def _parse_engine_result(
             proxy_used=result.proxy_used,
             cdp_used=result.cdp_used,
             captcha_solved=captcha_solved,
+            traffic_bytes=result.traffic_bytes,
         )
     )
     if result.error or not result.html:
@@ -238,7 +239,7 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
             state.search_task_id = enqueue_scrape_batch(
                 [google_url, bing_url],
                 use_proxy=True,
-                max_retry=3,
+                max_retry=2,
                 min_markdown_length=200,
                 timeout=20,
                 priority=priority,
@@ -454,6 +455,7 @@ def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
             headless_used=scrape_data.headless_used,
             cdp_used=scrape_data.cdp_used,
             attempts=scrape_data.attempts,
+            traffic_bytes=scrape_data.traffic_bytes,
             challenges=scrape_data.challenges,
         )
         if scrape_data
@@ -478,11 +480,12 @@ def _build_output(state: ScrapeState) -> ScrapeOutput:
     # Scrapes — directly passed URLs
     scrapes = [_build_scrape_item(u, state) for u in state.urls if u not in found_url_set]
 
-    winning_stats = next((s for s in state.search_attempts if s.engine == state.search_engine_used), None)
+    winning = next((s for s in state.search_attempts if s.engine == state.search_engine_used), None)
     return ScrapeOutput(
         search=search_results,
         scrapes=scrapes,
-        search_stats=winning_stats,
+        search_stats=state.search_attempts,
+        search_engine_used=winning,
         ai_usage=state.ai_usage if state.ai_usage.by_model else None,
     )
 

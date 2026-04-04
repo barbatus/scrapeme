@@ -19,4 +19,5 @@ class ScrapeStats:
     headless_used: bool = True
     cdp_used: bool = False
     attempts: int = 0
+    traffic_bytes: int = 0
     challenges: list[ChallengeResult] = field(default_factory=list)

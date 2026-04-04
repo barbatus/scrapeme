@@ -8,12 +8,14 @@ from fastapi import APIRouter, HTTPException
 
 import app.pipeline.worker  # noqa: F401 — must init Celery apps before
 from app.db.models import GraphType, ScrapeResponseItem, ScrapeResult
+from app.pipeline.cost import evaluate_cost
 from app.pipeline.orchestrator import create_execution
 from app.pipeline.tasks import start_graph
 from app.services.execution_service import get_execution, get_result_from_broker, wait_for_result
 
 from .schemas import (
     AIUsageResponse,
+    CostResponse,
     ExecutionStatusResponse,
     ScrapeItemStatsResponse,
     ScrapeRequest,
@@ -41,6 +43,7 @@ def _to_response_item(item: ScrapeResponseItem) -> ScrapeResponseItemResponse:
             cdp_used=item.stats.cdp_used,
             cached=item.stats.cached,
             captcha_solved=item.stats.captcha_solved,
+            traffic_bytes=item.stats.traffic_bytes,
         )
         if item.stats
         else None,
@@ -58,16 +61,32 @@ def _to_result_response(result: ScrapeResult) -> ScrapeResultResponse:
         else None
     )
     search_stats = None
-    if result.search_stats:
+    if result.search_engine_used:
         search_stats = SearchStatsResponse(
-            engine_used=result.search_stats.engine,
-            duration_sec=result.search_stats.duration_sec,
+            engine_used=result.search_engine_used.engine,
+            duration_sec=result.search_engine_used.duration_sec,
         )
+
+    cost_breakdown = evaluate_cost(result)
+    scrape_cost = (
+        cost_breakdown.infra_cost
+        + cost_breakdown.proxy_cost
+        + cost_breakdown.cdp_cost
+        + cost_breakdown.captcha_cost
+        + cost_breakdown.search_cost
+    )
+    cost = CostResponse(
+        scrape_cost=round(scrape_cost, 5),
+        ai_cost=round(cost_breakdown.ai_cost, 5),
+        total_cost=round(cost_breakdown.total_cost, 5),
+    )
+
     return ScrapeResultResponse(
         search=[_to_response_item(i) for i in result.search] if result.search else None,
         scrapes=[_to_response_item(i) for i in result.scrapes],
         search_stats=search_stats,
         ai_usage=ai_usage,
+        cost=cost,
     )
 
 

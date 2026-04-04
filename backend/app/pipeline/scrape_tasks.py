@@ -39,6 +39,7 @@ class BrowserScrapeResult(BaseModel):
     cdp_used: bool = False
     cached: bool = False
     attempts: int = 0
+    traffic_bytes: int = 0
     challenges: list[ChallengeResultItem] = []
     error: str | None = None
 
@@ -119,6 +120,7 @@ def scrape_pages(
             headless_used=result.stats.headless_used,
             cdp_used=result.stats.cdp_used,
             attempts=(prior_config.max_retry + 1 if prior_config else 0) + result.stats.attempts,
+            traffic_bytes=result.stats.traffic_bytes,
             challenges=[ChallengeResultItem.model_validate(asdict(c)) for c in result.stats.challenges],
         ).model_dump()
 

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import Enum
 from textwrap import dedent
 from time import monotonic
@@ -13,6 +15,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel, Field, create_model
 from pydantic_ai import Agent
+from pydantic_ai.messages import ModelResponse
 
 from app.metrics import observe_llm_request
 from app.pipeline.agents.prompts.renderer import render_prompt
@@ -215,11 +218,24 @@ async def extract_batch(
     elapsed = monotonic() - start
     observe_llm_request(str(first_model), elapsed, success=success)
 
+    vendor_cost = Decimal(0)
+    for msg in result.all_messages():
+        if not isinstance(msg, ModelResponse):
+            continue
+        if msg.provider_details:
+            c = msg.provider_details.get("cost", 0)
+            if c:
+                vendor_cost += Decimal(str(c))
+                continue
+        with contextlib.suppress(Exception):
+            vendor_cost += Decimal(str(msg.cost().total_price))
+
     usage = TaskUsage(
         input_tokens=result.usage().input_tokens or 0,
         output_tokens=result.usage().output_tokens or 0,
         requests=1,
         model_name=str(first_model),
+        vendor_cost=vendor_cost,
     )
 
     return extractions, usage

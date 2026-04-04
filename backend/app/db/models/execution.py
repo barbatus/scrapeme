@@ -63,6 +63,7 @@ class ScrapeItemStats(BaseModel):
     cdp_used: bool = False
     cached: bool = False
     attempts: int = 0
+    traffic_bytes: int = 0
     challenges: list[ChallengeResultItem] = []
 
     @property
@@ -85,12 +86,14 @@ class SearchStats(BaseModel):
     proxy_used: bool = False
     cdp_used: bool = False
     captcha_solved: bool = False
+    traffic_bytes: int = 0
 
 
 class ScrapeResult(BaseModel):
     search: list[ScrapeResponseItem] | None = None
     scrapes: list[ScrapeResponseItem]
-    search_stats: SearchStats | None = None
+    search_stats: list[SearchStats] = []
+    search_engine_used: SearchStats | None = None
     ai_usage: AIUsageStats | None = None
 
 

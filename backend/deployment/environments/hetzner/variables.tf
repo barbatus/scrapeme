@@ -139,6 +139,12 @@ variable "proxy_pwd" {
   default   = ""
 }
 
+variable "captcha_token" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
 variable "cdp_url" {
   type    = string
   default = ""

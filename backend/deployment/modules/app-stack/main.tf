@@ -33,6 +33,12 @@ variable "capsolver_api_key" {
   default   = ""
 }
 
+variable "captcha_token" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
 variable "proxy_url" {
   type    = string
   default = ""
@@ -169,6 +175,7 @@ resource "kubernetes_config_map" "pipeline_config" {
     REDIS_HOST             = module.redis.host
     OPENROUTER_API_KEY     = var.openrouter_api_key
     CAPSOLVER_API_KEY      = var.capsolver_api_key
+    CAPTCHA_TOKEN          = var.captcha_token
     PROXY_URL              = var.proxy_url
     PROXY_USERNAME         = var.proxy_username
     PROXY_PWD              = var.proxy_pwd

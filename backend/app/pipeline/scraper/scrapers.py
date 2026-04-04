@@ -174,6 +174,8 @@ async def scrape_md(
             browser_state = await page.context.storage_state()
         except Exception:
             browser_state = None
+        await page.flush_traffic()
+        traffic_bytes = page.traffic_bytes
         await browser.async_release_page(page)
 
         logger.info("scrape.success", extra={"url": url, "duration_sec": duration})
@@ -188,6 +190,7 @@ async def scrape_md(
                 attempts=retry_attempt,
                 headless_used=config.use_headless,
                 cdp_used=config.use_cdp,
+                traffic_bytes=traffic_bytes,
                 challenges=challenges,
             ),
             browser_state=browser_state,

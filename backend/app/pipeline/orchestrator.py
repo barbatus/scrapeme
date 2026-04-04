@@ -175,6 +175,7 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
                 search=end_data.search,
                 scrapes=end_data.scrapes,
                 search_stats=end_data.search_stats,
+                search_engine_used=end_data.search_engine_used,
                 ai_usage=end_data.ai_usage,
             )
 

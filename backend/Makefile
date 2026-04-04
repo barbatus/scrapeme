@@ -104,7 +104,7 @@ run-scrape-staging:
 run-search-staging:
 	@curl -s --max-time 600 -X POST "http://scrapeme-staging-api.46.225.45.157.sslip.io/api/v2/scrape" \
 		-H "Content-Type: application/json" \
-		-d '{"search": "weather in Warsaw today", "search_limit": 2, "models": ["openai/gpt-5-mini"], "prompt": "Extract weather details", "schema": {"type": "object", "properties": {"temperature": {"type": "string"}, "conditions": {"type": "string"}, "humidity": {"type": "string"}}, "required": ["temperature", "conditions"]}}' \
+		-d '{"search": "weather in Warsaw today", "search_limit": 2, "use_cache": false, "models": ["openai/gpt-5-mini"], "prompt": "Extract weather details", "schema": {"type": "object", "properties": {"temperature": {"type": "string"}, "conditions": {"type": "string"}, "humidity": {"type": "string"}}, "required": ["temperature", "conditions"]}}' \
 		| python -m json.tool
 
 run-local-search:

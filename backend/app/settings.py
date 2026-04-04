@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     proxy_username: str
     proxy_pwd: str
     capsolver_api_key: str
-    captcha_token: str  # 2captcha API key
+    captcha_token: str
     cdp_url: str  # CDP WebSocket endpoint
 
     # FingerprintJS Pro (bot detection testing)
