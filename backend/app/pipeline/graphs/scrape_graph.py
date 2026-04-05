@@ -101,6 +101,7 @@ class ScrapeState(BaseModel):
     models: list[ModelEnum]
     use_proxy: bool = False
     use_cache: bool = False
+    html: bool = False
     search: str | None = None
     search_limit: int = 3
 
@@ -121,7 +122,8 @@ class ScrapeState(BaseModel):
 
     @property
     def scraped_content(self) -> dict[str, str]:
-        """url → markdown."""
+        if self.html:
+            return {url: r.html for url, r in self.scrape_results_by_url.items() if r.html}
         return {url: r.markdown for url, r in self.scrape_results_by_url.items() if r.markdown}
 
     ai_usage: AIUsageStats = Field(default_factory=AIUsageStats)
@@ -207,9 +209,9 @@ def _parse_engine_result(
         SearchStats(
             engine=engine,
             url=result.url,
-            duration_sec=result.duration_sec,
+            duration_sec=result.batch_duration_sec or result.duration_sec,
             proxy_used=result.proxy_used,
-            cdp_used=result.cdp_used,
+            stealth_used=result.cdp_used,
             captcha_solved=captcha_solved,
             traffic_bytes=result.traffic_bytes,
         )
@@ -299,9 +301,40 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
 
         priority = _get_task_priority(state.execution_id)
 
-        # Batch URLs into groups of SCRAPE_BATCH_SIZE
-        for i in range(0, len(state.urls), SCRAPE_BATCH_SIZE):
-            batch_urls = state.urls[i : i + SCRAPE_BATCH_SIZE]
+        # Per-URL cache lookup
+        urls_to_scrape: list[str] = []
+        if state.use_cache:
+            from app.services.scrape_cache import get_cached_scrape
+
+            for url in state.urls:
+                if url in state.scrape_results_by_url:
+                    continue
+                cached_json = get_cached_scrape(url)
+                if cached_json:
+                    result = BrowserScrapeResult.model_validate_json(cached_json)
+                    result.cached = True
+                    state.scrape_results_by_url[url] = result
+                    if result.original_url:
+                        state.scrape_results_by_url[result.original_url] = result
+                else:
+                    urls_to_scrape.append(url)
+            logger.info(
+                "graph.dispatch_scrape.cache_lookup",
+                extra={"cached": len(state.urls) - len(urls_to_scrape), "uncached": len(urls_to_scrape)},
+            )
+        else:
+            urls_to_scrape = list(state.urls)
+
+        if not urls_to_scrape:
+            # All URLs served from cache — nothing to enqueue
+            state.scrapes.started_at = time.time()
+            state.current_node_progress = 100
+            state.update_progress(0)
+            return DrainScrapeAndDispatchExtract()
+
+        # Batch uncached URLs into groups of SCRAPE_BATCH_SIZE
+        for i in range(0, len(urls_to_scrape), SCRAPE_BATCH_SIZE):
+            batch_urls = urls_to_scrape[i : i + SCRAPE_BATCH_SIZE]
             task_id = enqueue_scrape_batch(
                 batch_urls,
                 use_proxy=state.use_proxy,
@@ -315,7 +348,7 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
         state.update_progress(0)
         logger.info(
             "graph.dispatch_scrape.dispatched",
-            extra={"batches": len(state.scrapes.batch_task_ids), "urls": len(state.urls)},
+            extra={"batches": len(state.scrapes.batch_task_ids), "urls": len(urls_to_scrape)},
         )
 
         return DrainScrapeAndDispatchExtract()
@@ -444,16 +477,17 @@ def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
     extraction = state.extraction_results_by_url.get(url)
     stats = (
         ScrapeItemStats(
-            cached=scrape_data.cached,
+            from_cached=scrape_data.cached,
             extraction_duration_sec=extraction.duration_sec if extraction else None,
         )
         if scrape_data and scrape_data.cached
         else ScrapeItemStats(
             scrape_duration_sec=scrape_data.duration_sec,
+            batch_duration_sec=scrape_data.batch_duration_sec,
             extraction_duration_sec=extraction.duration_sec if extraction else None,
             proxy_used=scrape_data.proxy_used,
             headless_used=scrape_data.headless_used,
-            cdp_used=scrape_data.cdp_used,
+            stealth_used=scrape_data.cdp_used,
             attempts=scrape_data.attempts,
             traffic_bytes=scrape_data.traffic_bytes,
             challenges=scrape_data.challenges,

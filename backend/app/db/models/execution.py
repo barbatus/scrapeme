@@ -22,6 +22,7 @@ class ExecutionRequest(BaseModel):
     models: list[ModelEnum] | None = None
     use_proxy: bool = False
     use_cache: bool = False
+    html: bool = False
     search: str | None = None
     search_limit: int = 3
 
@@ -57,11 +58,12 @@ class ChallengeResultItem(BaseModel):
 
 class ScrapeItemStats(BaseModel):
     scrape_duration_sec: float | None = None
+    batch_duration_sec: float | None = None
     extraction_duration_sec: float | None = None
     proxy_used: bool = False
     headless_used: bool = True
-    cdp_used: bool = False
-    cached: bool = False
+    stealth_used: bool = False
+    from_cached: bool = False
     attempts: int = 0
     traffic_bytes: int = 0
     challenges: list[ChallengeResultItem] = []
@@ -84,7 +86,7 @@ class SearchStats(BaseModel):
     url: str | None = None
     duration_sec: float | None = None
     proxy_used: bool = False
-    cdp_used: bool = False
+    stealth_used: bool = False
     captcha_solved: bool = False
     traffic_bytes: int = 0
 

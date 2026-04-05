@@ -71,6 +71,7 @@ def create_execution(
     models: list[ModelEnum] | None = None,
     use_proxy: bool = False,
     use_cache: bool = False,
+    html: bool = False,
     search: str | None = None,
     search_limit: int = 3,
 ) -> str:
@@ -85,6 +86,7 @@ def create_execution(
         models=models,
         use_proxy=use_proxy,
         use_cache=use_cache,
+        html=html,
         search=search,
         search_limit=search_limit,
     )
@@ -113,6 +115,7 @@ def start_graph(execution_id: str) -> None:
         models=models,
         use_proxy=execution.request.use_proxy,
         use_cache=execution.request.use_cache,
+        html=execution.request.html,
         search=execution.request.search,
         search_limit=execution.request.search_limit,
     )

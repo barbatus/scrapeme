@@ -23,7 +23,6 @@ def enqueue_scrape(
     url: str,
     *,
     use_proxy: bool = False,
-    use_cache: bool = False,
     use_headless: bool = True,
     max_retry: int = 3,
     skip_cdp: bool = False,
@@ -33,7 +32,7 @@ def enqueue_scrape(
     """Enqueue a scrape_pages task for a single URL."""
     from app.pipeline.scrape_tasks import scrape_pages
 
-    task_id = scrape_task_id(url) if use_cache else f"scrape_batch:{uuid.uuid4().hex[:24]}"
+    task_id = f"scrape_batch:{uuid.uuid4().hex[:24]}"
     scrape_pages.apply_async(
         kwargs={
             "urls": [url],

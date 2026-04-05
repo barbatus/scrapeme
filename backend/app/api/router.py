@@ -37,11 +37,11 @@ def _to_response_item(item: ScrapeResponseItem) -> ScrapeResponseItemResponse:
         extraction=item.extraction,
         error=item.error,
         stats=ScrapeItemStatsResponse(
-            scrape_duration_sec=item.stats.scrape_duration_sec,
+            scrape_duration_sec=item.stats.batch_duration_sec or item.stats.scrape_duration_sec,
             extraction_duration_sec=item.stats.extraction_duration_sec,
             proxy_used=item.stats.proxy_used,
-            cdp_used=item.stats.cdp_used,
-            cached=item.stats.cached,
+            stealth_used=item.stats.stealth_used,
+            from_cached=item.stats.from_cached,
             captcha_solved=item.stats.captcha_solved,
             traffic_bytes=item.stats.traffic_bytes,
         )
@@ -100,6 +100,7 @@ async def scrape(request: ScrapeRequest) -> ScrapeResponse:
         models=request.models,
         use_proxy=request.use_proxy,
         use_cache=request.use_cache,
+        html=request.html,
         search=request.search,
         search_limit=request.search_limit,
     )

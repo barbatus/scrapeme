@@ -23,7 +23,7 @@ async def test_scrape_e2e(client: AsyncClient) -> None:
     body = resp.json()
 
     assert body["data"] is not None
-    assert body["error"] is None
+    assert "error" not in body
 
     responses = body["data"]["scrapes"]
     assert len(responses) == 1
@@ -97,7 +97,7 @@ async def test_scrape_async_poll(client: AsyncClient) -> None:
 
         if status_body["status"] == "completed":
             assert status_body["result"] is not None
-            assert status_body["error"] is None
+            assert "error" not in status_body
             assert isinstance(status_body["progress"], int)
             assert isinstance(status_body["elapsed_sec"], int | float)
             responses = status_body["result"]["scrapes"]

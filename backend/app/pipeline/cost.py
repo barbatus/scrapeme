@@ -112,7 +112,7 @@ def evaluate_cost(result: ScrapeResult) -> CostBreakdown:
         if item.stats.proxy_used:
             proxy_cost += traffic_gb * PROXY_COST_PER_GB * (1 + VAT_RATE)
 
-        if item.stats.cdp_used:
+        if item.stats.stealth_used:
             cdp_cost += traffic_gb * CDP_COST_PER_GB * (1 + VAT_RATE)
 
         captcha_cost += _captcha_cost(item.stats)
@@ -124,7 +124,7 @@ def evaluate_cost(result: ScrapeResult) -> CostBreakdown:
         total_traffic_bytes += ss.traffic_bytes
         if ss.proxy_used:
             search_cost += search_traffic_gb * PROXY_COST_PER_GB * (1 + VAT_RATE)
-        if ss.cdp_used:
+        if ss.stealth_used:
             search_cost += search_traffic_gb * CDP_COST_PER_GB * (1 + VAT_RATE)
 
     ai_cost = _ai_cost(result.ai_usage)

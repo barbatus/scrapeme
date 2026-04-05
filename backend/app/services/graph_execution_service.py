@@ -27,6 +27,7 @@ class GraphExecutionService:
         models: list[ModelEnum] | None = None,
         use_proxy: bool = False,
         use_cache: bool = False,
+        html: bool = False,
         search: str | None = None,
         search_limit: int = 3,
     ) -> UUID:
@@ -37,6 +38,7 @@ class GraphExecutionService:
                 models=models,
                 use_proxy=use_proxy,
                 use_cache=use_cache,
+                html=html,
                 search=search,
                 search_limit=search_limit,
             )

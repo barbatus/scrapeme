@@ -5,7 +5,8 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
+from pydantic_core.core_schema import SerializerFunctionWrapHandler
 
 from app.db.models import ExecutionStatus
 from app.pipeline.llm import ModelEnum
@@ -20,6 +21,7 @@ class ScrapeRequest(BaseModel):
     schema_: dict[str, Any] | None = Field(None, alias="schema", description="JSON schema for structured output")
     use_proxy: bool = Field(False, description="Use proxy for scraping")
     use_cache: bool = Field(True, description="Use cached scrape results for URLs")
+    html: bool = Field(False, description="Use raw HTML (instead of markdown) for extraction")
     is_async: bool = Field(False, alias="async", description="Return immediately with execution ID")
 
     model_config = {"populate_by_name": True}
@@ -32,7 +34,18 @@ class ScrapeRequest(BaseModel):
         return self
 
 
-class ScrapeResponse(BaseModel):
+class _OmitNullError(BaseModel):
+    """Base model that omits `error` from serialized output when it's None."""
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("error") is None:
+            data.pop("error", None)
+        return data
+
+
+class ScrapeResponse(_OmitNullError):
     execution_id: str
     data: ScrapeResultResponse | None = None
     error: str | None = None
@@ -43,13 +56,13 @@ class ScrapeItemStatsResponse(BaseModel):
     scrape_duration_sec: float | None = None
     extraction_duration_sec: float | None = None
     proxy_used: bool = False
-    cdp_used: bool = False
-    cached: bool = False
+    stealth_used: bool = False
+    from_cached: bool = False
     captcha_solved: bool = False
     traffic_bytes: int = 0
 
 
-class ScrapeResponseItemResponse(BaseModel):
+class ScrapeResponseItemResponse(_OmitNullError):
     url: str
     markdown: str | None = None
     extraction: dict[str, Any] | str | None = None
@@ -90,7 +103,7 @@ class ScrapeResultResponse(BaseModel):
     cost: CostResponse | None = None
 
 
-class ExecutionStatusResponse(BaseModel):
+class ExecutionStatusResponse(_OmitNullError):
     execution_id: str
     status: ExecutionStatus
     progress: int = 0

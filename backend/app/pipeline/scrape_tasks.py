@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from app.db.models.execution import ChallengeResultItem
 from app.metrics import observe_scrape
-from app.pipeline.scraper.browsers.get_session import get_camoufox
+from app.pipeline.scraper.browsers.get_session import get_camoufox, get_cdp_pool
 from app.pipeline.scraper.exceptions import BotDetectedException
 from app.pipeline.scraper.helpers import ScrapeStats
 from app.pipeline.scraper.scrapers import (
@@ -24,6 +24,7 @@ from app.pipeline.scraper.scrapers import (
     scrape_md,
 )
 from app.services.domain_state import DomainState, domain_state_service
+from app.services.scrape_cache import set_cached_scrape
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ class BrowserScrapeResult(BaseModel):
     markdown: str = ""
     html: str = ""
     duration_sec: float = 0.0
+    batch_duration_sec: float = 0.0
     proxy_used: bool = False
     headless_used: bool = True
     cdp_used: bool = False
@@ -69,10 +71,11 @@ def scrape_pages(
 
     def make_config(url: str) -> ScraperConfig:
         ds = domain_states.get(parse_domain(url))
+        resolved_proxy = True if use_proxy else (ds.proxy_used if ds else False)
         cfg = ScraperConfig(
             url=url,
             max_retry=max_retry,
-            use_proxy=use_proxy or (ds.proxy_used if ds else False),
+            use_proxy=resolved_proxy,
             use_headless=ds.headless_used if ds else use_headless,
             use_cdp=False,
             skip_cdp=skip_cdp,
@@ -96,9 +99,12 @@ def scrape_pages(
         result: ScrapeResultBrowser,
         prior_config: ScraperConfig | None = None,
         prior_stats: ScrapeStats | None = None,
+        batch_duration: float = 0.0,
+        prior_batch_duration: float = 0.0,
     ) -> dict[str, Any]:
         prior_duration = prior_stats.duration_sec if prior_stats else 0.0
         total_duration = prior_duration + result.stats.duration_sec
+        total_batch_duration = prior_batch_duration + batch_duration
         domain = parse_domain(url)
         observe_scrape(domain, total_duration, success=True)
         domain_state_service.save(
@@ -110,21 +116,27 @@ def scrape_pages(
                 browser_state=result.browser_state,
             ),
         )
-        return BrowserScrapeResult(
+        browser_result = BrowserScrapeResult(
             url=result.url,
             original_url=url if result.url != url else None,
             markdown=result.markdown,
             html=result.html,
             duration_sec=total_duration,
+            batch_duration_sec=total_batch_duration,
             proxy_used=result.stats.proxy_used,
             headless_used=result.stats.headless_used,
             cdp_used=result.stats.cdp_used,
             attempts=(prior_config.max_retry + 1 if prior_config else 0) + result.stats.attempts,
             traffic_bytes=result.stats.traffic_bytes,
             challenges=[ChallengeResultItem.model_validate(asdict(c)) for c in result.stats.challenges],
-        ).model_dump()
+        )
+        if result.markdown:
+            set_cached_scrape(url, browser_result.model_dump_json())
+        return browser_result.model_dump()
 
     # Phase 1: scrape all URLs in parallel via browser pool
+    batch_start = monotonic()
+
     async def phase1() -> list[object]:
         return list(
             await asyncio.gather(
@@ -145,6 +157,7 @@ def scrape_pages(
         list[ScrapeResultBrowser | BaseException],
         browser_pool.execute(phase1()),
     )
+    batch_duration = round(monotonic() - batch_start, 2)
 
     # Build results, collect CDP retry candidates
     results: list[dict[str, Any]] = [{}] * len(urls)
@@ -154,59 +167,62 @@ def scrape_pages(
         if isinstance(r, BotDetectedException) and not skip_cdp:
             cdp_retries.append((i, r))
         elif isinstance(r, BaseException):
-            results[i] = BrowserScrapeResult(url=url, error=str(r)).model_dump()
+            results[i] = BrowserScrapeResult(url=url, error=str(r), batch_duration_sec=batch_duration).model_dump()
         else:
-            results[i] = save_and_build_result(url, r)
+            results[i] = save_and_build_result(url, r, batch_duration=batch_duration)
 
     # Phase 2: retry bot-detected URLs on CDP
-    if cdp_retries and not skip_cdp:
-        from app.pipeline.scraper.browsers.get_session import get_cdp_pool
-
+    cdp_pool = get_cdp_pool() if cdp_retries and not skip_cdp else None
+    if cdp_retries and cdp_pool is None:
+        for idx, exc in cdp_retries:
+            results[idx] = BrowserScrapeResult(
+                url=exc.config.url,
+                error=str(exc),
+                cdp_used=True,
+                attempts=exc.config.max_retry + 1,
+                batch_duration_sec=batch_duration,
+            ).model_dump()
+    elif cdp_pool:
         logger.info("scrape_pages.cdp_escalation", extra={"count": len(cdp_retries)})
-        cdp_pool = get_cdp_pool()
 
-        if cdp_pool is not None:
+        cdp_batch_start = monotonic()
 
-            async def phase2() -> list[object]:
-                return list(
-                    await asyncio.gather(
-                        *[
-                            scrape_md(
-                                config=exc.config.copy_with(use_proxy=True, use_cdp=True, max_retry=0),
-                                browser=cdp_pool,
-                                on_validate=validate(exc.config),
-                                start_time=monotonic(),
-                            )
-                            for _, exc in cdp_retries
-                        ],
-                        return_exceptions=True,
-                    )
+        async def phase2() -> list[object]:
+            return list(
+                await asyncio.gather(
+                    *[
+                        scrape_md(
+                            config=exc.config.copy_with(use_proxy=True, use_cdp=True, max_retry=0),
+                            browser=cdp_pool,
+                            on_validate=validate(exc.config),
+                            start_time=monotonic(),
+                        )
+                        for _, exc in cdp_retries
+                    ],
+                    return_exceptions=True,
                 )
+            )
 
-            cdp_gathered = cast(list[ScrapeResultBrowser | BaseException], cdp_pool.execute(phase2()))
+        cdp_gathered = cast(list[ScrapeResultBrowser | BaseException], cdp_pool.execute(phase2()))
+        cdp_batch_duration = round(monotonic() - cdp_batch_start, 2)
 
-            for (idx, exc), r in zip(cdp_retries, cdp_gathered, strict=True):
-                if isinstance(r, BaseException):
-                    results[idx] = BrowserScrapeResult(
-                        url=exc.config.url,
-                        error=str(r),
-                        cdp_used=True,
-                        attempts=exc.config.max_retry + 1,
-                    ).model_dump()
-                else:
-                    results[idx] = save_and_build_result(
-                        exc.config.url,
-                        r,
-                        prior_config=exc.config,
-                        prior_stats=exc.stats,
-                    )
-        else:
-            for idx, exc in cdp_retries:
+        for (idx, exc), r in zip(cdp_retries, cdp_gathered, strict=True):
+            if isinstance(r, BaseException):
                 results[idx] = BrowserScrapeResult(
                     url=exc.config.url,
-                    error="CDP unavailable",
+                    error=str(r),
                     cdp_used=True,
                     attempts=exc.config.max_retry + 1,
+                    batch_duration_sec=round(batch_duration + cdp_batch_duration, 2),
                 ).model_dump()
+            else:
+                results[idx] = save_and_build_result(
+                    exc.config.url,
+                    r,
+                    prior_config=exc.config,
+                    prior_stats=exc.stats,
+                    batch_duration=cdp_batch_duration,
+                    prior_batch_duration=batch_duration,
+                )
 
     return {"results": results}

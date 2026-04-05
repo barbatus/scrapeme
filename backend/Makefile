@@ -1,7 +1,7 @@
 .PHONY: install api worker-scrape worker-agent workers migrate migration-generate lint typecheck test \
        docker-up docker-down docker-build deploy-hetzner update-ip-hetzner terraform-plan terraform-apply \
        connect-staging-db connect-prod-db stop-workers-hetzner start-workers-hetzner watch-logs-hetzner \
-       run-scrape-staging run-search-staging
+       run-scrape-staging run-search-staging test test-api test-browser
 
 install:
 	poetry install --no-root
@@ -38,6 +38,9 @@ typecheck:
 	poetry run mypy app/
 
 test:
+	poetry run pytest tests/ -v -s $(ARGS)
+
+test-api:
 	poetry run pytest tests/ -v --ignore=tests/test_browser.py --ignore=tests/test_captcha_e2e.py
 
 test-browser:
