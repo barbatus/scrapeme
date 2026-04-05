@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from playwright._impl._api_structures import SetCookieParam
     from playwright.async_api import Browser, BrowserContext, StorageState
 
-from camoufox.async_api import AsyncNewBrowser
+from camoufox.async_api import AsyncNewBrowser, AsyncNewContext
 from hrequests.browser.engine import BrowserEngine, assert_browser
 from hrequests.browser.proxy import Proxy
 from hrequests.proxies import evomi
@@ -147,10 +147,11 @@ class CamoufoxBrowser:
     async def async_new_page(self, *, use_proxy: bool = False, accept_downloads: bool = False) -> BrowserPageSession:
         if self._browser is None:
             raise RuntimeError("Browser not started")
-        ctx = await self._browser.new_context(
+        ctx = await AsyncNewContext(
+            self._browser,
+            proxy=self._proxy.to_playwright() if use_proxy and self._proxy else None,
             ignore_https_errors=True,
             accept_downloads=accept_downloads,
-            proxy=self._proxy.to_playwright() if use_proxy and self._proxy else None,
             extra_http_headers={"accept-encoding": "identity"},
         )
         page = await ctx.new_page()

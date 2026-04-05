@@ -42,6 +42,7 @@ from app.pipeline.tools import (
     is_task_ready,
 )
 from app.pipeline.usage import AIUsageStats
+from app.services.scrape_cache import get_cached_scrape
 
 logger = logging.getLogger(__name__)
 
@@ -304,8 +305,6 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
         # Per-URL cache lookup
         urls_to_scrape: list[str] = []
         if state.use_cache:
-            from app.services.scrape_cache import get_cached_scrape
-
             for url in state.urls:
                 if url in state.scrape_results_by_url:
                     continue
