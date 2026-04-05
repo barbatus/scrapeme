@@ -63,7 +63,7 @@ services:
     build: .
     command: >
       celery -A app.pipeline.worker:scraper_app worker
-      --pool=prefork --concurrency=2
+      --pool=prefork --concurrency=1
       -Q scrape -n scrape@%h
       --loglevel=info
     env_file: .env

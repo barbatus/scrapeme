@@ -292,7 +292,7 @@ class ScraperConfig:
     use_headless: bool = False
     use_cdp: bool = False
     skip_cdp: bool = False
-    timeout: int = 10
+    timeout: int = 20
     wait_dom_sec: int = 1
     browser_state: dict[str, object] | None = None
 
