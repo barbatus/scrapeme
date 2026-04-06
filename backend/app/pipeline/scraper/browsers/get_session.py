@@ -18,6 +18,7 @@ BrowserSession = CamoufoxBrowser | CDPBrowserPool
 
 _camoufox: CamoufoxBrowser | None = None
 _cdp_pool: CDPBrowserPool | None = None
+_cdp_pool_failed: bool = False
 
 
 def get_camoufox(
@@ -51,19 +52,24 @@ def get_camoufox(
 
 def get_cdp_pool() -> CDPBrowserPool | None:
     """Get or create the CDP browser pool singleton."""
-    global _cdp_pool
+    global _cdp_pool, _cdp_pool_failed
     if _cdp_pool is not None:
         return _cdp_pool
+    if _cdp_pool_failed:
+        return None
 
     try:
         _cdp_pool = CDPBrowserPool(endpoint_url=settings.cdp_url)
-    except Exception:
+    except Exception as e:
+        logger.warning(f"cdp_pool.unavailable: {e}")
+        _cdp_pool_failed = True
         return None
     return _cdp_pool
 
 
 def close_cached_browsers() -> None:
-    global _camoufox, _cdp_pool
+    global _camoufox, _cdp_pool, _cdp_pool_failed
+    _cdp_pool_failed = False
     if _camoufox is not None:
         with suppress(Exception):
             _camoufox.close()

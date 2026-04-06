@@ -73,7 +73,7 @@ class TestBasicScraping:
         results = browser.execute(scrape_all())
         ok = sum(1 for r in results if not isinstance(r, BaseException) and r.markdown)
         print(f"  Concurrent: {ok}/{len(urls)} ok")
-        assert ok >= 2, f"Expected at least 2 successes, got {ok}"
+        assert ok >= 4, f"Expected at least 4 successes, got {ok}"
 
 
 class TestProxyScraping:
@@ -118,7 +118,7 @@ class TestProxyScraping:
         results = browser_with_proxy.execute(scrape_all())
         ok = sum(1 for r in results if not isinstance(r, BaseException) and r.markdown)
         print(f"  Proxy concurrent: {ok}/{len(urls)} ok")
-        assert ok >= 2, f"Expected at least 2 successes, got {ok}"
+        assert ok >= 4, f"Expected at least 4 successes, got {ok}"
 
 
 class TestBatchScraping:

@@ -243,7 +243,6 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
                 [google_url, bing_url],
                 use_proxy=True,
                 max_retry=2,
-                min_markdown_length=200,
                 timeout=20,
                 priority=priority,
             )
@@ -284,7 +283,7 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
         return DispatchScrape()
 
 
-SCRAPE_BATCH_SIZE: int = 4
+SCRAPE_BATCH_SIZE: int = 5
 
 
 class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):

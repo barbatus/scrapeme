@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+import time
 from dataclasses import asdict
 from time import monotonic
 from typing import Any, cast
@@ -13,7 +13,7 @@ from celery import shared_task
 from pydantic import BaseModel
 
 from app.db.models.execution import ChallengeResultItem
-from app.metrics import observe_scrape
+from app.metrics import observe_scrape, observe_scrape_batch, observe_scrape_queue_wait
 from app.pipeline.scraper.browsers.get_session import get_camoufox, get_cdp_pool
 from app.pipeline.scraper.exceptions import BotDetectedException
 from app.pipeline.scraper.helpers import ScrapeStats
@@ -61,9 +61,14 @@ def scrape_pages(
     use_headless: bool = False,
     max_retry: int = 3,
     skip_cdp: bool = False,
-    min_markdown_length: int = 100,
     timeout: int | None = None,
+    enqueued_at: float | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
+    # Record queue wait time: from enqueue timestamp to worker pickup
+    if enqueued_at is not None:
+        wait = max(0.0, time.time() - enqueued_at)
+        observe_scrape_queue_wait(wait, num_urls=len(urls))
+
     domains = [parse_domain(url) for url in urls]
     domain_states = domain_state_service.load(*domains)
 
@@ -84,15 +89,6 @@ def scrape_pages(
         if timeout is not None:
             cfg = cfg.copy_with(timeout=timeout)
         return cfg
-
-    def validate(cfg: ScraperConfig) -> Callable[[str], None]:
-        def check(markdown: str) -> None:
-            if len(markdown) < min_markdown_length:
-                raise BotDetectedException(
-                    cfg.url, f"Markdown too short ({len(markdown)} < {min_markdown_length})", config=cfg
-                )
-
-        return check
 
     def save_and_build_result(
         url: str,
@@ -144,7 +140,6 @@ def scrape_pages(
                     scrape_md(
                         config=make_config(url),
                         browser=browser_pool,
-                        on_validate=validate(make_config(url)),
                         start_time=monotonic(),
                     )
                     for url in urls
@@ -158,6 +153,11 @@ def scrape_pages(
         browser_pool.execute(phase1()),
     )
     batch_duration = round(monotonic() - batch_start, 2)
+    batch_had_error = any(
+        isinstance(r, BaseException) or (isinstance(r, ScrapeResultBrowser) and not r.markdown)
+        for r in camoufox_gathered
+    )
+    observe_scrape_batch(batch_duration, success=not batch_had_error)
 
     # Build results, collect CDP retry candidates
     results: list[dict[str, Any]] = [{}] * len(urls)
@@ -194,7 +194,6 @@ def scrape_pages(
                         scrape_md(
                             config=exc.config.copy_with(use_proxy=True, use_cdp=True, max_retry=0),
                             browser=cdp_pool,
-                            on_validate=validate(exc.config),
                             start_time=monotonic(),
                         )
                         for _, exc in cdp_retries

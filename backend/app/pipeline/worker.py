@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import logging
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import structlog
 from celery import Celery, signals
 from kombu import Exchange, Queue
+from prometheus_client import CollectorRegistry, generate_latest, multiprocess
 
 from app.settings import settings
 
@@ -138,13 +142,39 @@ def worker_ready_handler(sender: object, **kw: object) -> None:
     _start_metrics_server()
 
 
+class MetricsHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path != "/metrics":
+            self.send_response(404)
+            self.end_headers()
+            return
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)  # type: ignore[no-untyped-call]
+        data = generate_latest(registry)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
 def _start_metrics_server() -> None:
-    import threading
+    """Start a Prometheus HTTP server on :9090 that aggregates metrics from
+    forked worker subprocesses via the multiprocess collector."""
 
-    from prometheus_client import start_http_server
+    mp_dir = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
+    if not mp_dir:
+        logger.warning("PROMETHEUS_MULTIPROC_DIR not set; metrics server disabled")
+        return
 
-    try:
-        threading.Thread(target=start_http_server, args=(9090,), daemon=True).start()
-        logger.info("Prometheus metrics server started on port 9090")
-    except Exception as e:
-        logger.warning(f"Failed to start metrics server: {e}")
+    def serve() -> None:
+        try:
+            HTTPServer(("0.0.0.0", 9090), MetricsHandler).serve_forever()  # noqa: S104
+        except Exception as e:
+            logger.warning(f"metrics server failed: {e}")
+
+    threading.Thread(target=serve, daemon=True).start()
+    logger.info(f"Prometheus multiprocess metrics server started on :9090 (dir={mp_dir})")

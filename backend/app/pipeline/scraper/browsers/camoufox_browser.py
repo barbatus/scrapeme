@@ -130,6 +130,23 @@ class CamoufoxBrowser:
             geoip=bool(self._proxy),
             **self._launch_options,
         )
+        # Cache proxy geo once at startup — avoids a blocking HTTP call to ip-api.com
+        # through the proxy for every page creation.
+        self._cached_webrtc_ip: str | None = None
+        self._cached_timezone: str | None = None
+        if self._proxy:
+            with suppress(Exception):
+                from camoufox.async_api import _resolve_proxy_geo
+
+                geo = await _resolve_proxy_geo(self._proxy.to_playwright())
+                self._cached_webrtc_ip = geo.get("ip")
+                self._cached_timezone = geo.get("timezone")
+
+        self._shared_ctx: BrowserContext = await AsyncNewContext(
+            self._browser,
+            ignore_https_errors=True,
+            extra_http_headers={"accept-encoding": "identity"},
+        )
 
     @property
     def pid(self) -> int | None:
@@ -147,15 +164,29 @@ class CamoufoxBrowser:
     async def async_new_page(self, *, use_proxy: bool = False, accept_downloads: bool = False) -> BrowserPageSession:
         if self._browser is None:
             raise RuntimeError("Browser not started")
+
+        # No proxy → reuse the long-lived shared context.
+        if not use_proxy or not self._proxy:
+            page = await self._shared_ctx.new_page()
+            return BrowserPageSession(page, self._shared_ctx, shared=True)
+
+        # Proxy requested → create a fresh context so the residential IP rotates per request.
+        # Pass cached webrtc_ip + timezone to bypass AsyncNewContext's blocking geo lookup.
+        ctx_kwargs: dict[str, Any] = {
+            "ignore_https_errors": True,
+            "accept_downloads": accept_downloads,
+            "extra_http_headers": {"accept-encoding": "identity"},
+        }
+        if self._cached_timezone:
+            ctx_kwargs["timezone_id"] = self._cached_timezone
         ctx = await AsyncNewContext(
             self._browser,
-            proxy=self._proxy.to_playwright() if use_proxy and self._proxy else None,
-            ignore_https_errors=True,
-            accept_downloads=accept_downloads,
-            extra_http_headers={"accept-encoding": "identity"},
+            proxy=self._proxy.to_playwright(),
+            webrtc_ip=self._cached_webrtc_ip or "",
+            **ctx_kwargs,
         )
         page = await ctx.new_page()
-        return BrowserPageSession(page, ctx)
+        return BrowserPageSession(page, ctx, shared=False)
 
     async def async_release_page(self, page: BrowserPageSession) -> None:
         await page.close()

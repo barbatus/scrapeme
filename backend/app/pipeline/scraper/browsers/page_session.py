@@ -22,13 +22,14 @@ _sysrand = secrets.SystemRandom()
 class BrowserPageSession:
     """Async wrapper around a Playwright page + context pair."""
 
-    def __init__(self, page: Page, context: BrowserContext) -> None:
+    def __init__(self, page: Page, context: BrowserContext, *, shared: bool = False) -> None:
         self.page = page
         self.context = context
         self.status_code: int | None = None
         self.traffic_bytes: int = 0
         self._pending_sizes: list[asyncio.Task[None]] = []
-        context.on("response", self._on_response)
+        self._shared_context = shared
+        page.on("response", self._on_response)
 
     def _on_response(self, response: Response) -> None:
         task = asyncio.ensure_future(self._record_size(response))
@@ -112,8 +113,8 @@ class BrowserPageSession:
         await self.page.set_content(html)
 
     async def close(self) -> None:
-        """Close page and its context."""
         with suppress(Exception):
             await self.page.close()
-        with suppress(Exception):
-            await self.context.close()
+        if not self._shared_context:
+            with suppress(Exception):
+                await self.context.close()

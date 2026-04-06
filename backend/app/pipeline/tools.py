@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 import uuid
 from typing import TypeVar, overload
 
@@ -26,7 +27,6 @@ def enqueue_scrape(
     use_headless: bool = True,
     max_retry: int = 3,
     skip_cdp: bool = False,
-    min_markdown_length: int = 100,
     priority: int = 50,
 ) -> str:
     """Enqueue a scrape_pages task for a single URL."""
@@ -40,7 +40,6 @@ def enqueue_scrape(
             "use_headless": use_headless,
             "max_retry": max_retry,
             "skip_cdp": skip_cdp,
-            "min_markdown_length": min_markdown_length,
         },
         task_id=task_id,
         priority=priority,
@@ -56,7 +55,6 @@ def enqueue_scrape_batch(
     use_headless: bool = False,
     max_retry: int = 3,
     skip_cdp: bool = False,
-    min_markdown_length: int = 100,
     timeout: int | None = None,
     priority: int = 50,
 ) -> str:
@@ -70,7 +68,7 @@ def enqueue_scrape_batch(
         "use_headless": use_headless,
         "max_retry": max_retry,
         "skip_cdp": skip_cdp,
-        "min_markdown_length": min_markdown_length,
+        "enqueued_at": time.time(),
     }
     if timeout is not None:
         kwargs["timeout"] = timeout

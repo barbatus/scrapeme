@@ -117,6 +117,11 @@ variable "scraper_node_selector" {
   description = "Node selector for scrape worker pods"
 }
 
+variable "scrape_min_replicas" {
+  type    = number
+  default = 2
+}
+
 variable "postgres_host_path" {
   type        = string
   default     = ""
@@ -284,11 +289,12 @@ module "scrape_worker" {
 
 # KEDA
 module "keda" {
-  source           = "../keda"
-  namespace        = module.namespace.name
-  install_operator = var.install_keda
-  rabbitmq_host    = module.rabbitmq.host
-  rabbitmq_password = var.rabbitmq_password
+  source              = "../keda"
+  namespace           = module.namespace.name
+  install_operator    = var.install_keda
+  rabbitmq_host       = module.rabbitmq.host
+  rabbitmq_password   = var.rabbitmq_password
+  scrape_min_replicas = var.scrape_min_replicas
 }
 
 # Monitoring Stack

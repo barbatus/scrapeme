@@ -22,6 +22,11 @@ variable "rabbitmq_password" {
   default   = "guest"
 }
 
+variable "scrape_min_replicas" {
+  type    = number
+  default = 2
+}
+
 resource "helm_release" "keda" {
   count = var.install_operator ? 1 : 0
 
@@ -85,7 +90,7 @@ resource "kubernetes_manifest" "scrape_scaled_object" {
       scaleTargetRef = {
         name = "scrapeme-scrape"
       }
-      minReplicaCount = 0
+      minReplicaCount = var.scrape_min_replicas
       maxReplicaCount = 8
       pollingInterval = 5
       cooldownPeriod  = 1200
