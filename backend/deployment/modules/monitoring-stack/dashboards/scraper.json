@@ -1,7 +1,5 @@
 {
-  "annotations": {
-    "list": []
-  },
+  "annotations": { "list": [] },
   "editable": true,
   "graphTooltip": 1,
   "links": [],
@@ -13,77 +11,70 @@
       "fieldConfig": {
         "defaults": { "unit": "opm" },
         "overrides": [
-          {
-            "matcher": { "id": "byName", "options": "error" },
-            "properties": [{ "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }]
-          },
-          {
-            "matcher": { "id": "byName", "options": "success" },
-            "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }]
-          }
+          { "matcher": { "id": "byName", "options": "error" }, "properties": [{ "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }] },
+          { "matcher": { "id": "byName", "options": "success" }, "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }] }
         ]
       },
       "targets": [
-        {
-          "expr": "sum(rate(scrape_total{namespace=~\"$namespace\"}[5m])) by (status) * 60",
-          "legendFormat": "{{status}}",
-          "refId": "A"
-        }
+        { "expr": "sum(rate(scrape_duration_seconds_count{namespace=~\"$namespace\"}[$window])) by (status) * 60", "legendFormat": "{{status}}", "refId": "A" }
       ]
     },
     {
-      "title": "Avg Scrape Duration",
+      "title": "Avg Scrape Duration per URL",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
-      "fieldConfig": {
-        "defaults": { "unit": "s" }
-      },
+      "fieldConfig": { "defaults": { "unit": "s" } },
       "targets": [
-        {
-          "expr": "sum(rate(scrape_duration_seconds_sum{namespace=~\"$namespace\"}[5m])) / sum(rate(scrape_duration_seconds_count{namespace=~\"$namespace\"}[5m]))",
-          "legendFormat": "avg",
-          "refId": "A"
-        }
+        { "expr": "sum(rate(scrape_duration_seconds_sum{namespace=~\"$namespace\"}[$window])) / sum(rate(scrape_duration_seconds_count{namespace=~\"$namespace\"}[$window]))", "legendFormat": "avg", "refId": "A" }
       ]
     },
     {
-      "title": "Scrape P50 / P95 / P99",
+      "title": "Scrape Duration P50 / P95 / P99",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
-      "fieldConfig": {
-        "defaults": { "unit": "s" }
-      },
+      "fieldConfig": { "defaults": { "unit": "s" } },
       "targets": [
-        {
-          "expr": "histogram_quantile(0.50, sum(rate(scrape_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])) by (le))",
-          "legendFormat": "p50",
-          "refId": "A"
-        },
-        {
-          "expr": "histogram_quantile(0.95, sum(rate(scrape_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])) by (le))",
-          "legendFormat": "p95",
-          "refId": "B"
-        },
-        {
-          "expr": "histogram_quantile(0.99, sum(rate(scrape_duration_seconds_bucket{namespace=~\"$namespace\"}[5m])) by (le))",
-          "legendFormat": "p99",
-          "refId": "C"
-        }
+        { "expr": "histogram_quantile(0.50, sum(rate(scrape_duration_seconds_bucket{namespace=~\"$namespace\"}[$window])) by (le))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum(rate(scrape_duration_seconds_bucket{namespace=~\"$namespace\"}[$window])) by (le))", "legendFormat": "p95", "refId": "B" },
+        { "expr": "histogram_quantile(0.99, sum(rate(scrape_duration_seconds_bucket{namespace=~\"$namespace\"}[$window])) by (le))", "legendFormat": "p99", "refId": "C" }
       ]
     },
     {
-      "title": "Retries by Reason",
+      "title": "Avg Batch Duration",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
-      "fieldConfig": {
-        "defaults": { "unit": "ops" }
-      },
+      "fieldConfig": { "defaults": { "unit": "s" } },
       "targets": [
-        {
-          "expr": "sum(rate(scrape_retries_total{namespace=~\"$namespace\"}[5m])) by (reason)",
-          "legendFormat": "{{reason}}",
-          "refId": "A"
-        }
+        { "expr": "sum(rate(scrape_batch_duration_seconds_sum{namespace=~\"$namespace\", status=\"success\"}[$window])) / sum(rate(scrape_batch_duration_seconds_count{namespace=~\"$namespace\", status=\"success\"}[$window]))", "legendFormat": "success avg", "refId": "A" },
+        { "expr": "sum(rate(scrape_batch_duration_seconds_sum{namespace=~\"$namespace\", status=\"error\"}[$window])) / sum(rate(scrape_batch_duration_seconds_count{namespace=~\"$namespace\", status=\"error\"}[$window]))", "legendFormat": "error avg", "refId": "B" }
+      ]
+    },
+    {
+      "title": "Queue Wait Time P50 / P95",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(scrape_queue_wait_seconds_bucket{namespace=~\"$namespace\"}[$window])) by (le))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum(rate(scrape_queue_wait_seconds_bucket{namespace=~\"$namespace\"}[$window])) by (le))", "legendFormat": "p95", "refId": "B" }
+      ]
+    },
+    {
+      "title": "Scrape Errors by Domain",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        { "expr": "topk(10, sum(rate(scrape_errors_total{namespace=~\"$namespace\"}[$window])) by (url_domain))", "legendFormat": "{{url_domain}}", "refId": "A" }
+      ]
+    },
+    {
+      "title": "Scrape Duration by Domain (Top 10 Slowest)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "expr": "topk(10, sum(rate(scrape_duration_seconds_sum{namespace=~\"$namespace\", status=\"success\"}[$window])) by (url_domain) / sum(rate(scrape_duration_seconds_count{namespace=~\"$namespace\", status=\"success\"}[$window])) by (url_domain))", "legendFormat": "{{url_domain}}", "refId": "A" }
       ]
     }
   ],
@@ -96,9 +87,9 @@
         "label": "Namespace",
         "type": "query",
         "datasource": { "type": "prometheus" },
-        "query": "label_values(scrape_total, namespace)",
+        "query": "label_values(scrape_duration_seconds_count{namespace=~\"scrapeme.*\"}, namespace)",
         "includeAll": true,
-        "allValue": ".*",
+        "allValue": "scrapeme.*",
         "current": { "text": "All", "value": "$__all" },
         "refresh": 2,
         "multi": false
@@ -107,22 +98,20 @@
         "name": "window",
         "label": "Window",
         "type": "custom",
-        "current": { "text": "1h", "value": "1h" },
+        "current": { "text": "5m", "value": "5m" },
         "options": [
-          { "text": "5m", "value": "5m", "selected": false },
+          { "text": "5m", "value": "5m", "selected": true },
           { "text": "15m", "value": "15m", "selected": false },
           { "text": "30m", "value": "30m", "selected": false },
-          { "text": "1h", "value": "1h", "selected": true },
+          { "text": "1h", "value": "1h", "selected": false },
           { "text": "3h", "value": "3h", "selected": false },
-          { "text": "6h", "value": "6h", "selected": false },
-          { "text": "12h", "value": "12h", "selected": false },
-          { "text": "24h", "value": "24h", "selected": false }
+          { "text": "6h", "value": "6h", "selected": false }
         ],
-        "query": "5m,15m,30m,1h,3h,6h,12h,24h"
+        "query": "5m,15m,30m,1h,3h,6h"
       }
     ]
   },
   "time": { "from": "now-6h", "to": "now" },
-  "title": "Scraper Performance",
-  "uid": "scraper-performance"
+  "title": "ScrapeMe - Scraper Performance",
+  "uid": "scrapeme-scraper-performance"
 }

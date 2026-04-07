@@ -84,6 +84,18 @@ variable "install_monitoring" {
   default = false
 }
 
+variable "install_monitoring_stack" {
+  type        = bool
+  default     = false
+  description = "Install Prometheus, Grafana, and Loki (only needed once per cluster)"
+}
+
+variable "prometheus_namespace" {
+  type    = string
+  default = ""
+  description = "Namespace where external Prometheus runs (for cross-namespace ServiceMonitors)"
+}
+
 variable "install_keda" {
   type    = bool
   default = false
@@ -242,49 +254,52 @@ module "admin_worker" {
   cpu_request       = "250m"
   cpu_limit         = "500m"
   memory_request    = "512Mi"
-  memory_limit      = "1Gi"
-  node_selector     = var.node_selector
+  memory_limit       = "1Gi"
+  node_selector      = var.node_selector
+  install_monitoring = var.install_monitoring
 }
 
 # Agent Worker (LLM extractions)
 module "agents_worker" {
-  source            = "../worker"
-  namespace         = module.namespace.name
-  image             = var.image
-  name              = "agents"
-  celery_app        = "app.pipeline.worker:agents_app"
-  pool              = "threads"
-  concurrency       = 50
-  queues            = "agent"
-  beat_enabled      = false
-  config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
-  image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
-  cpu_request       = "500m"
-  cpu_limit         = "1"
-  memory_request    = "1Gi"
-  memory_limit      = "3.5Gi"
-  node_selector     = var.node_selector
+  source             = "../worker"
+  namespace          = module.namespace.name
+  image              = var.image
+  name               = "agents"
+  celery_app         = "app.pipeline.worker:agents_app"
+  pool               = "threads"
+  concurrency        = 50
+  queues             = "agent"
+  beat_enabled       = false
+  config_map_name    = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret  = kubernetes_secret.ghcr.metadata[0].name
+  cpu_request        = "500m"
+  cpu_limit          = "1"
+  memory_request     = "1Gi"
+  memory_limit       = "3.5Gi"
+  node_selector      = var.node_selector
+  install_monitoring = var.install_monitoring
 }
 
 # Scrape Worker
 module "scrape_worker" {
-  source            = "../worker"
-  namespace         = module.namespace.name
-  image             = var.image
-  name              = "scrape"
-  celery_app        = "app.pipeline.worker:scraper_app"
-  pool              = "prefork"
-  concurrency       = 1
-  replicas          = 0
-  queues            = "scrape"
-  beat_enabled      = false
-  config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
-  image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
-  cpu_request       = "2"
-  cpu_limit         = "3"
-  memory_request    = "2Gi"
-  memory_limit      = "3584Mi"
-  node_selector     = var.scraper_node_selector
+  source             = "../worker"
+  namespace          = module.namespace.name
+  image              = var.image
+  name               = "scrape"
+  celery_app         = "app.pipeline.worker:scraper_app"
+  pool               = "prefork"
+  concurrency        = 1
+  replicas           = 0
+  queues             = "scrape"
+  beat_enabled       = false
+  config_map_name    = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret  = kubernetes_secret.ghcr.metadata[0].name
+  cpu_request        = "2"
+  cpu_limit          = "3"
+  memory_request     = "2Gi"
+  memory_limit       = "3584Mi"
+  node_selector      = var.scraper_node_selector
+  install_monitoring = var.install_monitoring
 }
 
 # KEDA
@@ -301,18 +316,19 @@ module "keda" {
 module "monitoring_stack" {
   source           = "../monitoring-stack"
   namespace        = module.namespace.name
-  install          = var.install_monitoring
+  install          = var.install_monitoring_stack
   grafana_password = var.grafana_password
 }
 
 # Monitoring Exporters
 module "monitoring" {
-  source            = "../monitoring"
-  namespace         = module.namespace.name
-  install           = var.install_monitoring
-  rabbitmq_host     = module.rabbitmq.host
-  rabbitmq_password = var.rabbitmq_password
-  node_selector     = var.node_selector
+  source               = "../monitoring"
+  namespace            = module.namespace.name
+  install              = var.install_monitoring
+  rabbitmq_host        = module.rabbitmq.host
+  rabbitmq_password    = var.rabbitmq_password
+  node_selector        = var.node_selector
+  prometheus_namespace  = var.prometheus_namespace
 }
 
 # Ingress

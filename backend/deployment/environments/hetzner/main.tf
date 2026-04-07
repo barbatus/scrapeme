@@ -241,8 +241,9 @@ module "staging" {
   logfire_token      = var.logfire_token
   ghcr_username      = var.ghcr_username
   ghcr_token         = var.ghcr_token
-  install_monitoring = false
-  install_keda       = false
+  install_monitoring    = true
+  install_keda         = false
+  prometheus_namespace  = "zysk-pipeline-staging"
   grafana_password   = var.grafana_password
   lb_ip              = data.hcloud_load_balancer.zysk.ipv4
   env_prefix         = "staging"

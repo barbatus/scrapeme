@@ -72,6 +72,11 @@ variable "node_selector" {
   default = {}
 }
 
+variable "install_monitoring" {
+  type    = bool
+  default = false
+}
+
 locals {
   beat_flag = var.beat_enabled ? "-B" : ""
   command = [
@@ -176,6 +181,9 @@ resource "kubernetes_service" "worker" {
   metadata {
     name      = "scrapeme-${var.name}"
     namespace = var.namespace
+    labels = {
+      app = "scrapeme-${var.name}"
+    }
   }
 
   spec {
@@ -192,3 +200,4 @@ resource "kubernetes_service" "worker" {
     type = "ClusterIP"
   }
 }
+
