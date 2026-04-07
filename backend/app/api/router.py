@@ -99,6 +99,8 @@ async def scrape(request: ScrapeRequest) -> ScrapeResponse:
         schema_json=request.schema_,
         models=request.models,
         use_proxy=request.use_proxy,
+        block_images=request.block_images,
+        block_styles=request.block_styles,
         use_cache=request.use_cache,
         html=request.html,
         search=request.search,

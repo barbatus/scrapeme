@@ -138,6 +138,11 @@ async def scrape_md(
         logger.info("scrape.start", extra={"url": config.url, "retry_attempt": retry_attempt})
 
         page = await browser.async_new_page(use_proxy=config.use_proxy)
+        if config.block_images or config.block_styles:
+            await page.install_resource_blocking(
+                block_images=config.block_images,
+                block_styles=config.block_styles,
+            )
         try:
             await page.inject_cookies(CONSENT_COOKIES)
         except Exception:
@@ -292,8 +297,10 @@ class ScraperConfig:
     use_headless: bool = False
     use_cdp: bool = False
     skip_cdp: bool = False
-    timeout: int = 20
+    timeout: int = 30
     wait_dom_sec: int = 1
+    block_images: bool = False
+    block_styles: bool = False
     browser_state: dict[str, object] | None = None
 
     def copy_with(
@@ -306,6 +313,8 @@ class ScraperConfig:
         use_cdp: bool | None = None,
         skip_cdp: bool | None = None,
         timeout: int | None = None,
+        block_images: bool | None = None,
+        block_styles: bool | None = None,
     ) -> ScraperConfig:
         return ScraperConfig(
             url=url if url is not None else self.url,
@@ -316,5 +325,7 @@ class ScraperConfig:
             skip_cdp=skip_cdp if skip_cdp is not None else self.skip_cdp,
             timeout=timeout if timeout is not None else self.timeout,
             wait_dom_sec=8 if (use_cdp if use_cdp is not None else self.use_cdp) else self.wait_dom_sec,
+            block_images=block_images if block_images is not None else self.block_images,
+            block_styles=block_styles if block_styles is not None else self.block_styles,
             browser_state=self.browser_state,
         )

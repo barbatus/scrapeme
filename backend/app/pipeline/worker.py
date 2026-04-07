@@ -148,9 +148,13 @@ class MetricsHandler(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        registry = CollectorRegistry()
-        multiprocess.MultiProcessCollector(registry)  # type: ignore[no-untyped-call]
-        data = generate_latest(registry)
+        mp_dir = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
+        if mp_dir:
+            registry = CollectorRegistry()
+            multiprocess.MultiProcessCollector(registry)  # type: ignore[no-untyped-call]
+            data = generate_latest(registry)
+        else:
+            data = generate_latest()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; version=0.0.4")
         self.send_header("Content-Length", str(len(data)))
@@ -162,13 +166,8 @@ class MetricsHandler(BaseHTTPRequestHandler):
 
 
 def _start_metrics_server() -> None:
-    """Start a Prometheus HTTP server on :9090 that aggregates metrics from
-    forked worker subprocesses via the multiprocess collector."""
-
-    mp_dir = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
-    if not mp_dir:
-        logger.warning("PROMETHEUS_MULTIPROC_DIR not set; metrics server disabled")
-        return
+    """Start a Prometheus HTTP server on :9090. Uses multiprocess collector
+    for prefork workers, default registry for thread workers."""
 
     def serve() -> None:
         try:
@@ -177,4 +176,5 @@ def _start_metrics_server() -> None:
             logger.warning(f"metrics server failed: {e}")
 
     threading.Thread(target=serve, daemon=True).start()
-    logger.info(f"Prometheus multiprocess metrics server started on :9090 (dir={mp_dir})")
+    mp_dir = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
+    logger.info(f"Prometheus metrics server started on :9090 (multiproc={bool(mp_dir)})")

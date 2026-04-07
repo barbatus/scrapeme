@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal
 import hrequests
 from hrequests.exceptions import JavascriptException
 from playwright._impl._api_structures import SetCookieParam
+from playwright.async_api import Route
 
 if TYPE_CHECKING:
     from hrequests.parser import Element
@@ -17,6 +18,21 @@ if TYPE_CHECKING:
 WaitUntil = Literal["commit", "domcontentloaded", "load", "networkidle"]
 
 _sysrand = secrets.SystemRandom()
+
+
+# Script hosts that must never be blocked (captcha/bot-check providers).
+ALLOWED_SCRIPT_HOSTS: frozenset[str] = frozenset(
+    {
+        "captcha-delivery.com",
+        "cloudflare.com",
+        "google.com",
+        "gstatic.com",
+        "bing.com",
+        "perimeterx.com",
+        "perimeterx.net",
+        "px-cdn.net",
+    }
+)
 
 
 class BrowserPageSession:
@@ -108,6 +124,39 @@ class BrowserPageSession:
     async def inject_cookies(self, cookies: Sequence[SetCookieParam]) -> None:
         if self.context is not None:
             await self.context.add_cookies(cookies)
+
+    async def install_resource_blocking(
+        self,
+        *,
+        block_images: bool = False,
+        block_styles: bool = False,
+        block_scripts: bool = False,
+    ) -> None:
+        """Block selected resource types via page-level route interception."""
+        blocked: set[str] = set()
+        if block_images:
+            blocked.add("image")
+        if block_styles:
+            blocked.add("font")
+            blocked.add("stylesheet")
+        if not blocked and not block_scripts:
+            return
+
+        async def handler(route: Route) -> None:
+            rtype = route.request.resource_type
+            if rtype in blocked:
+                await route.abort()
+                return
+            if block_scripts and rtype == "script":
+                from urllib.parse import urlparse
+
+                req_host = urlparse(route.request.url).hostname or ""
+                if not any(req_host == h or req_host.endswith(f".{h}") for h in ALLOWED_SCRIPT_HOSTS):
+                    await route.abort()
+                    return
+            await route.continue_()
+
+        await self.page.route("**/*", handler)
 
     async def set_content(self, html: str) -> None:
         await self.page.set_content(html)

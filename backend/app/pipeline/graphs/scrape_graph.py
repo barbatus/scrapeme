@@ -101,6 +101,8 @@ class ScrapeState(BaseModel):
     schema_json_: dict[str, Any] | None = Field(None, alias="schema_json")
     models: list[ModelEnum]
     use_proxy: bool = False
+    block_images: bool = False
+    block_styles: bool = False
     use_cache: bool = False
     html: bool = False
     search: str | None = None
@@ -336,6 +338,8 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
             task_id = enqueue_scrape_batch(
                 batch_urls,
                 use_proxy=state.use_proxy,
+                block_images=state.block_images,
+                block_styles=state.block_styles,
                 priority=priority,
             )
             state.scrapes.batch_task_ids.add(task_id)

@@ -88,9 +88,11 @@ class CamoufoxBrowser:
         *,
         proxy_auth: ProxyAuth | None = None,
         use_headless: bool = False,
+        block_images: bool = False,
         browser_state: StorageState | None = None,
     ) -> None:
         self._browser_state = browser_state
+        self._block_images = block_images
 
         headless: bool | str = use_headless
         if platform.system() == "Linux" and not use_headless:
@@ -106,7 +108,7 @@ class CamoufoxBrowser:
             "humanize": 2.0,
             "locale": ["en-US"],
             "enable_cache": False,
-            "block_images": True,
+            "block_images": block_images,
             "screen": Screen(max_width=1920, max_height=1080),
         }
         # Allow overriding the binary path via env var (for Docker with direct download)

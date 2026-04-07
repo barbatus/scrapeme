@@ -23,12 +23,10 @@ _cdp_pool_failed: bool = False
 
 def get_camoufox(
     use_headless: bool = False,
+    block_images: bool = False,
     browser_state: StorageState | None = None,
 ) -> CamoufoxBrowser:
-    """Get or create the camoufox browser singleton.
-
-    Restarts the browser if its process tree exceeds MAX_MEMORY_MB.
-    """
+    """Get or create the camoufox browser singleton."""
     global _camoufox
 
     if _camoufox is not None:
@@ -45,6 +43,7 @@ def get_camoufox(
     _camoufox = CamoufoxBrowser(
         proxy_auth=ProxyAuth(username=settings.proxy_username, key=settings.proxy_pwd),
         use_headless=use_headless,
+        block_images=block_images,
         browser_state=browser_state,
     )
     return _camoufox

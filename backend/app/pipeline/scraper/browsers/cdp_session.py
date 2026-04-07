@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 
 from playwright.async_api import BrowserContext, async_playwright
 
-from app.pipeline.scraper.browsers import BlockingRoutesMixin
 from app.pipeline.scraper.browsers.page_session import BrowserPageSession
 
 if TYPE_CHECKING:
@@ -24,7 +23,7 @@ logger = logging.getLogger(__name__)
 CDP_POOL_SIZE = 3
 
 
-class CDPBrowserPool(BlockingRoutesMixin):
+class CDPBrowserPool:
     """Pool of CDP browser connections on a shared event loop."""
 
     def __init__(self, *, endpoint_url: str, size: int = CDP_POOL_SIZE) -> None:

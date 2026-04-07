@@ -26,6 +26,8 @@ class GraphExecutionService:
         schema_json: dict[str, object] | None = None,
         models: list[ModelEnum] | None = None,
         use_proxy: bool = False,
+        block_images: bool = False,
+        block_styles: bool = False,
         use_cache: bool = False,
         html: bool = False,
         search: str | None = None,
@@ -37,6 +39,8 @@ class GraphExecutionService:
             request = ExecutionRequest(
                 models=models,
                 use_proxy=use_proxy,
+                block_images=block_images,
+                block_styles=block_styles,
                 use_cache=use_cache,
                 html=html,
                 search=search,

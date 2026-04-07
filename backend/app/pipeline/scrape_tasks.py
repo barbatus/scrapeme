@@ -59,6 +59,8 @@ def scrape_pages(
     urls: list[str],
     use_proxy: bool = False,
     use_headless: bool = False,
+    block_images: bool = False,
+    block_styles: bool = False,
     max_retry: int = 3,
     skip_cdp: bool = False,
     timeout: int | None = None,
@@ -72,7 +74,7 @@ def scrape_pages(
     domains = [parse_domain(url) for url in urls]
     domain_states = domain_state_service.load(*domains)
 
-    browser_pool = get_camoufox(use_headless=use_headless)
+    browser_pool = get_camoufox(use_headless=use_headless, block_images=block_images)
 
     def make_config(url: str) -> ScraperConfig:
         ds = domain_states.get(parse_domain(url))
@@ -84,6 +86,8 @@ def scrape_pages(
             use_headless=ds.headless_used if ds else use_headless,
             use_cdp=False,
             skip_cdp=skip_cdp,
+            block_images=block_images,
+            block_styles=block_styles,
             browser_state=ds.browser_state if ds else None,
         )
         if timeout is not None:
