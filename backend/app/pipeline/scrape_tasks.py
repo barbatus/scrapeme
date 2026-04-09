@@ -66,6 +66,7 @@ def scrape_pages(
     max_retry: int = 3,
     skip_cdp: bool = False,
     timeout: int | None = None,
+    extra_headers: dict[str, str] | None = None,
     enqueued_at: float | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     # Record queue wait time: from enqueue timestamp to worker pickup
@@ -96,6 +97,7 @@ def scrape_pages(
             block_images=block_images,
             block_styles=block_styles,
             browser_state=ds.browser_state if ds else None,
+            extra_headers=extra_headers,
             solver_settings=SolverSettings(
                 capsolver_api_key=settings.capsolver_api_key,
                 captcha_token=settings.captcha_token,

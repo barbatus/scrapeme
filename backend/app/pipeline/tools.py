@@ -65,6 +65,7 @@ def enqueue_scrape_batch(
     max_retry: int = 3,
     skip_cdp: bool = False,
     timeout: int | None = None,
+    extra_headers: dict[str, str] | None = None,
     priority: int = 50,
 ) -> str:
     """Enqueue a scrape_pages task for a batch of URLs."""
@@ -83,6 +84,8 @@ def enqueue_scrape_batch(
     }
     if timeout is not None:
         kwargs["timeout"] = timeout
+    if extra_headers is not None:
+        kwargs["extra_headers"] = extra_headers
     scrape_pages.apply_async(
         kwargs=kwargs,
         task_id=task_id,

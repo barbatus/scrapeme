@@ -25,6 +25,7 @@ def get_camoufox(
     browser_state: StorageState | None = None,
     proxy_username: str | None = None,
     proxy_pwd: str | None = None,
+    launch_overrides: dict[str, object] | None = None,
 ) -> CamoufoxBrowser:
     """Get or create the camoufox browser singleton."""
     global _camoufox
@@ -46,6 +47,7 @@ def get_camoufox(
         use_headless=use_headless,
         block_images=block_images,
         browser_state=browser_state,
+        launch_overrides=launch_overrides,
     )
     return _camoufox
 

@@ -223,7 +223,7 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
         return {"execution_id": execution_id, "done": False, "next_node": next_node_name}
 
     except Exception as e:
-        logger.exception(f"Tick error for execution {execution_id}")
+        logger.error(f"Tick error for execution {execution_id}: {e!r}")
         graph_execution_service.fail(execution_id, str(e))
         return {"execution_id": execution_id, "done": True, "error": str(e)}
 

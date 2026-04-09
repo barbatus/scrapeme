@@ -91,6 +91,7 @@ class CamoufoxBrowser:
         use_headless: bool = False,
         block_images: bool = False,
         browser_state: StorageState | None = None,
+        launch_overrides: dict[str, object] | None = None,
     ) -> None:
         self._browser_state = browser_state
         self._block_images = block_images
@@ -110,13 +111,16 @@ class CamoufoxBrowser:
             "locale": ["en-US"],
             "enable_cache": False,
             "block_images": block_images,
-            "screen": Screen(max_width=1920, max_height=1080),
+            "screen": Screen(min_width=1280, max_width=1920, min_height=800, max_height=1080),
         }
         # Allow overriding the binary path via env var (for Docker with direct download)
         cf_path = os.environ.get("CAMOUFOX_PATH")
         if cf_path:
             self._launch_options["executable_path"] = cf_path
             self._launch_options["ff_version"] = os.environ.get("CAMOUFOX_VERSION", "146")
+        if launch_overrides:
+            self._launch_options.update(launch_overrides)
+        self._os = str(self._launch_options.pop("os", OS_MAP.get(platform.system(), "linux")))
         self._closed = False
         self._engine = _DaemonEngine()
         self._browser: Browser | None = None
@@ -127,7 +131,7 @@ class CamoufoxBrowser:
     async def _async_init(self) -> None:
         self._browser = await AsyncNewBrowser(  # type: ignore[call-overload]
             self._engine.playwright,
-            os="windows",
+            os=self._os,
             i_know_what_im_doing=True,
             geoip=False,
             **self._launch_options,

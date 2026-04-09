@@ -156,6 +156,8 @@ async def scrape_md(
         logger.info("scrape.start", extra={"url": config.url, "retry_attempt": retry_attempt})
 
         page = await browser.async_new_page(use_proxy=config.use_proxy)
+        if config.extra_headers:
+            await page.page.set_extra_http_headers(config.extra_headers)
         if config.block_images or config.block_styles:
             await page.install_resource_blocking(
                 block_images=config.block_images,
@@ -350,6 +352,7 @@ class ScraperConfig:
     block_styles: bool = False
     browser_state: dict[str, object] | None = None
     cookies: list[SetCookieParam] | None = None
+    extra_headers: dict[str, str] | None = None
     solver_settings: SolverSettings | None = None
     markdown_fn: Callable[[str], str] | None = None
 
@@ -379,6 +382,7 @@ class ScraperConfig:
             block_styles=block_styles if block_styles is not None else self.block_styles,
             browser_state=self.browser_state,
             cookies=self.cookies,
+            extra_headers=self.extra_headers,
             solver_settings=self.solver_settings,
             markdown_fn=self.markdown_fn,
         )

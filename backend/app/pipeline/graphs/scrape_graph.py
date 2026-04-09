@@ -209,8 +209,8 @@ def drain_tasks(
     return results
 
 
-GOOGLE_SEARCH_URL = "https://www.google.com/search?q={query}&hl=en"
-BING_SEARCH_URL = "https://www.bing.com/search?form=&q={query}"
+GOOGLE_SEARCH_URL = "https://www.google.com/search?q={query}"
+BING_SEARCH_URL = "https://www.bing.com/search?q={query}"
 
 
 class RouteNode(BaseNode[ScrapeState, None, ScrapeOutput]):
@@ -264,6 +264,7 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
             state.search_task_id = enqueue_scrape_batch(
                 [google_url, bing_url],
                 use_proxy=True,
+                block_images=False,
                 max_retry=2,
                 timeout=20,
                 priority=priority,
