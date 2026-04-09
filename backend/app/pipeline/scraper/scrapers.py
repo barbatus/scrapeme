@@ -153,9 +153,7 @@ async def scrape_md(
 
     page: BrowserPageSession | None = None
     try:
-        logger.info(
-            "scrape.start", extra={"url": config.url, "retry_attempt": retry_attempt}
-        )
+        logger.info("scrape.start", extra={"url": config.url, "retry_attempt": retry_attempt})
 
         page = await browser.async_new_page(use_proxy=config.use_proxy)
         if config.block_images or config.block_styles:
@@ -164,16 +162,12 @@ async def scrape_md(
                 block_styles=config.block_styles,
             )
         try:
-            cookies_to_inject = (
-                config.cookies if config.cookies is not None else CONSENT_COOKIES
-            )
+            cookies_to_inject = config.cookies if config.cookies is not None else CONSENT_COOKIES
             await page.inject_cookies(cookies_to_inject)
         except Exception:
             logger.debug("scrape.consent_cookies_skipped", extra={"url": config.url})
 
-        await page.goto(
-            config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000
-        )
+        await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
         await asyncio.sleep(config.wait_dom_sec)
         await page.wait_for_load_state("load")
 
@@ -309,16 +303,12 @@ def fast_scrape_md(urls: list[str], *, use_proxy: bool = False) -> list[ScrapeRe
 
             markdown = html_to_markdown(resp.text)
             duration = round(monotonic() - start, 2)
-            logger.info(
-                "fast_scrape.success", extra={"url": url, "duration_sec": duration}
-            )
+            logger.info("fast_scrape.success", extra={"url": url, "duration_sec": duration})
             results.append(
                 ScrapeResult(
                     url=url,
                     markdown=markdown,
-                    stats=ScrapeStats(
-                        duration_sec=duration, proxy_used=use_proxy, attempts=0
-                    ),
+                    stats=ScrapeStats(duration_sec=duration, proxy_used=use_proxy, attempts=0),
                 )
             )
         except Exception as e:
@@ -328,9 +318,7 @@ def fast_scrape_md(urls: list[str], *, use_proxy: bool = False) -> list[ScrapeRe
                 ScrapeResult(
                     url=url,
                     markdown=None,
-                    stats=ScrapeStats(
-                        duration_sec=duration, proxy_used=use_proxy, attempts=0
-                    ),
+                    stats=ScrapeStats(duration_sec=duration, proxy_used=use_proxy, attempts=0),
                     error=str(e),
                 )
             )
@@ -382,21 +370,13 @@ class ScraperConfig:
             url=url if url is not None else self.url,
             max_retry=max_retry if max_retry is not None else self.max_retry,
             use_proxy=use_proxy if use_proxy is not None else self.use_proxy,
-            use_headless=use_headless
-            if use_headless is not None
-            else self.use_headless,
+            use_headless=use_headless if use_headless is not None else self.use_headless,
             use_cdp=use_cdp if use_cdp is not None else self.use_cdp,
             skip_cdp=skip_cdp if skip_cdp is not None else self.skip_cdp,
             timeout=timeout if timeout is not None else self.timeout,
-            wait_dom_sec=8
-            if (use_cdp if use_cdp is not None else self.use_cdp)
-            else self.wait_dom_sec,
-            block_images=block_images
-            if block_images is not None
-            else self.block_images,
-            block_styles=block_styles
-            if block_styles is not None
-            else self.block_styles,
+            wait_dom_sec=8 if (use_cdp if use_cdp is not None else self.use_cdp) else self.wait_dom_sec,
+            block_images=block_images if block_images is not None else self.block_images,
+            block_styles=block_styles if block_styles is not None else self.block_styles,
             browser_state=self.browser_state,
             cookies=self.cookies,
             solver_settings=self.solver_settings,
