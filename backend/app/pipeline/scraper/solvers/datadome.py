@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 from app.settings import settings
 
-from .twocaptcha_client import solve_datadome
+from .twocaptcha_client import async_solve_datadome
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ async def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
 
     logger.info(f"datadome_solver.solving domain={domain}")
 
-    result = solve_datadome(
+    result = await async_solve_datadome(
         captcha_url=captcha_url,
         page_url=page_url,
         user_agent=browser_ua,
@@ -102,6 +102,6 @@ async def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
         ]
     )
 
-    await page.goto(page_url, wait_until="networkidle")
+    await page.goto(page_url, wait_until="domcontentloaded", timeout=30_000)
     await asyncio.sleep(3)
     logger.info(f"datadome_solver.solved domain={domain}")

@@ -59,7 +59,7 @@ def scrape_pages(
     urls: list[str],
     use_proxy: bool = False,
     use_headless: bool = False,
-    block_images: bool = False,
+    block_images: bool = True,
     block_styles: bool = False,
     max_retry: int = 3,
     skip_cdp: bool = False,
@@ -137,17 +137,17 @@ def scrape_pages(
     # Phase 1: scrape all URLs in parallel via browser pool
     batch_start = monotonic()
 
+    async def _scrape_with_timeout(url: str) -> ScrapeResultBrowser:
+        cfg = make_config(url)
+        return await asyncio.wait_for(
+            scrape_md(config=cfg, browser=browser_pool, start_time=monotonic()),
+            timeout=cfg.timeout + 60,  # navigation timeout + 60s for bot detection/solving
+        )
+
     async def phase1() -> list[object]:
         return list(
             await asyncio.gather(
-                *[
-                    scrape_md(
-                        config=make_config(url),
-                        browser=browser_pool,
-                        start_time=monotonic(),
-                    )
-                    for url in urls
-                ],
+                *[_scrape_with_timeout(url) for url in urls],
                 return_exceptions=True,
             )
         )

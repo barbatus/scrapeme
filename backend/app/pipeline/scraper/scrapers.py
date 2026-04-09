@@ -216,9 +216,15 @@ async def scrape_md(
         if not is_bot_detected:
             raise
 
-        use_proxy = True
-        use_headless = False if config.use_headless else config.use_headless
-        new_config = config.copy_with(use_proxy=use_proxy, use_headless=use_headless)
+        # Only retry if proxy is actually available to escalate to.
+        # Without working proxy, retrying bot-detected URLs is pointless.
+        if not browser.has_proxy:
+            raise
+
+        new_config = config.copy_with(
+            use_proxy=True,
+            use_headless=False if config.use_headless else config.use_headless,
+        )
 
         logger.warning(
             "scrape.retry",
@@ -299,7 +305,7 @@ class ScraperConfig:
     skip_cdp: bool = False
     timeout: int = 30
     wait_dom_sec: int = 1
-    block_images: bool = False
+    block_images: bool = True
     block_styles: bool = False
     browser_state: dict[str, object] | None = None
 

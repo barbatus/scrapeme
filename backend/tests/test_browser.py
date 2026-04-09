@@ -76,6 +76,36 @@ class TestBasicScraping:
         assert ok >= 4, f"Expected at least 4 successes, got {ok}"
 
 
+class TestBrokenProxy:
+    @pytest.mark.timeout(60)
+    def test_broken_proxy_does_not_hang(self) -> None:
+        """A browser with broken proxy creds should report has_proxy=False
+        and scrape_md should complete quickly (not hang) regardless of whether
+        the page triggers bot detection or loads successfully without proxy."""
+        browser = CamoufoxBrowser(
+            proxy_auth=ProxyAuth(username="broken", key="broken"),
+            use_headless=True,
+            block_images=True,
+        )
+        try:
+            assert browser.has_proxy is False, "Broken proxy credentials should result in has_proxy=False"
+
+            config = ScraperConfig(
+                url="https://www.gurufocus.com/guru/list",
+                use_proxy=True,
+                max_retry=3,
+                block_images=True,
+            )
+
+            try:
+                result = browser.execute(scrape_md(config=config, browser=browser))
+                assert not result.stats.proxy_used or not browser.has_proxy
+            except Exception:
+                pass  # Any exception is fine — the point is it didn't hang
+        finally:
+            browser.close()
+
+
 class TestProxyScraping:
     @pytest.mark.timeout(60)
     def test_proxy_single_page(self, browser_with_proxy: CamoufoxBrowser):
@@ -176,7 +206,7 @@ class TestBatchScraping:
             batch_num = i // batch_size + 1
             print(f"\n  Batch {batch_num}: scraping {len(batch)} pages...")
 
-            raw = scrape_pages(urls=batch, skip_cdp=True, min_markdown_length=10)
+            raw = scrape_pages(urls=batch, skip_cdp=True)
             results = raw["results"]
 
             ok = sum(1 for r in results if not r.get("error"))

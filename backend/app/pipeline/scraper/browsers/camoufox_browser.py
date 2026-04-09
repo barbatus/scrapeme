@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 import psutil
 from browserforge.fingerprints import Screen
+from camoufox.async_api import _resolve_proxy_geo
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -129,20 +130,22 @@ class CamoufoxBrowser:
             self._engine.playwright,
             os=os_name,
             i_know_what_im_doing=True,
-            geoip=bool(self._proxy),
+            geoip=False,
             **self._launch_options,
         )
         # Cache proxy geo once at startup — avoids a blocking HTTP call to ip-api.com
         # through the proxy for every page creation.
         self._cached_webrtc_ip: str | None = None
         self._cached_timezone: str | None = None
+        self.has_proxy: bool = False
         if self._proxy:
-            with suppress(Exception):
-                from camoufox.async_api import _resolve_proxy_geo
-
+            try:
                 geo = await _resolve_proxy_geo(self._proxy.to_playwright())
                 self._cached_webrtc_ip = geo.get("ip")
                 self._cached_timezone = geo.get("timezone")
+                self.has_proxy = bool(self._cached_webrtc_ip)
+            except Exception:
+                logger.warning("camoufox.proxy_unavailable: geo resolution failed")
 
         self._shared_ctx: BrowserContext = await AsyncNewContext(
             self._browser,
@@ -167,10 +170,18 @@ class CamoufoxBrowser:
         if self._browser is None:
             raise RuntimeError("Browser not started")
 
-        # No proxy → reuse the long-lived shared context.
-        if not use_proxy or not self._proxy:
-            page = await self._shared_ctx.new_page()
-            return BrowserPageSession(page, self._shared_ctx, shared=True)
+        # No proxy, or proxy unavailable → create fresh context each time
+        # to avoid state accumulation that triggers bot detection.
+        if not use_proxy or not self._proxy or (use_proxy and not self._cached_webrtc_ip):
+            if use_proxy and not self._cached_webrtc_ip:
+                logger.warning("camoufox.proxy_unavailable: falling back to no-proxy")
+            ctx = await AsyncNewContext(
+                self._browser,
+                ignore_https_errors=True,
+                extra_http_headers={"accept-encoding": "identity"},
+            )
+            page = await ctx.new_page()
+            return BrowserPageSession(page, ctx, shared=False)
 
         # Proxy requested → create a fresh context so the residential IP rotates per request.
         # Pass cached webrtc_ip + timezone to bypass AsyncNewContext's blocking geo lookup.
@@ -188,6 +199,7 @@ class CamoufoxBrowser:
             **ctx_kwargs,
         )
         page = await ctx.new_page()
+        page.set_default_timeout(60_000)  # 60s default for all Playwright operations
         return BrowserPageSession(page, ctx, shared=False)
 
     async def async_release_page(self, page: BrowserPageSession) -> None:

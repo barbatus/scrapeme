@@ -94,13 +94,27 @@ resource "kubernetes_manifest" "scrape_scaled_object" {
       maxReplicaCount = 8
       pollingInterval = 5
       cooldownPeriod  = 1200
+      advanced = {
+        horizontalPodAutoscalerConfig = {
+          behavior = {
+            scaleDown = {
+              stabilizationWindowSeconds = 300
+              policies = [{
+                type          = "Pods"
+                value         = 1
+                periodSeconds = 60
+              }]
+            }
+          }
+        }
+      }
       triggers = [{
         type = "rabbitmq"
         metadata = {
           protocol    = "amqp"
           queueName   = "scrape"
           mode        = "QueueLength"
-          value       = "70"
+          value       = "2"
           host        = "amqp://${var.rabbitmq_username}:${var.rabbitmq_password}@${var.rabbitmq_host}:5672/"
         }
       }]

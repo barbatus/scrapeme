@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import functools
 import logging
 from typing import Any
 
@@ -19,7 +21,7 @@ def solve_datadome(
     proxy_password: str,
 ) -> dict[str, Any] | None:
     """Solve a DataDome challenge via 2Captcha."""
-    solver = TwoCaptcha(settings.captcha_token, defaultTimeout=120, pollingInterval=5)
+    solver = TwoCaptcha(settings.captcha_token, defaultTimeout=30, pollingInterval=5)
 
     proxy = {
         "type": "HTTP",
@@ -69,4 +71,15 @@ def solve_perimeterx(
         return dict(result) if result else None
     except Exception as e:
         logger.warning(f"twocaptcha.perimeterx_error: {e}")
+        return None
+
+
+async def async_solve_datadome(timeout: float = 30, **kwargs: Any) -> dict[str, Any] | None:
+    try:
+        return await asyncio.wait_for(
+            asyncio.get_event_loop().run_in_executor(None, functools.partial(solve_datadome, **kwargs)),
+            timeout=timeout,
+        )
+    except TimeoutError:
+        logger.warning(f"twocaptcha.datadome_timeout after {timeout}s")
         return None

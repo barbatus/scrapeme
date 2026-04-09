@@ -246,7 +246,7 @@ module "admin_worker" {
   name              = "admin"
   celery_app        = "app.pipeline.worker:agents_app"
   pool              = "threads"
-  concurrency       = 10
+  concurrency       = 50
   queues            = "admin"
   beat_enabled      = true
   config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name

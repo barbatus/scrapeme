@@ -15,7 +15,6 @@ def _scrape_one(url: str, *, use_proxy: bool = False, min_md: int = 50) -> dict[
         urls=[url],
         use_proxy=use_proxy,
         max_retry=1,
-        min_markdown_length=min_md,
         skip_cdp=True,
     )
     assert r["results"], f"No results for {url}"
@@ -37,7 +36,6 @@ class TestFConcurrent:
             urls=urls,
             use_proxy=False,
             max_retry=0,
-            min_markdown_length=10,
             skip_cdp=True,
         )
         results = r["results"]
@@ -58,7 +56,6 @@ class TestFConcurrent:
                 urls=urls,
                 use_proxy=False,
                 max_retry=0,
-                min_markdown_length=10,
                 skip_cdp=True,
             )
             for x in r["results"]:

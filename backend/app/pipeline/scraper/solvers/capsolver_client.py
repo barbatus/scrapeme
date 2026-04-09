@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -21,6 +22,17 @@ def solve(task: dict[str, Any]) -> dict[str, Any] | None:
         return solution
     except Exception as e:
         logger.warning(f"capsolver.error: {e}")
+        return None
+
+
+async def async_solve(task: dict[str, Any], timeout: float = 30) -> dict[str, Any] | None:
+    try:
+        return await asyncio.wait_for(
+            asyncio.get_event_loop().run_in_executor(None, solve, task),
+            timeout=timeout,
+        )
+    except TimeoutError:
+        logger.warning(f"capsolver.timeout after {timeout}s")
         return None
 
 

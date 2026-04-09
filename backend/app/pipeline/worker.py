@@ -68,9 +68,9 @@ scraper_app.conf.update(
     task_default_exchange="scrape",
     task_default_routing_key="scrape",
     worker_pool="prefork",
-    worker_concurrency=2,
+    worker_concurrency=1,
     worker_max_tasks_per_child=100,
-    worker_prefetch_multiplier=2,
+    worker_prefetch_multiplier=1,
     task_routes={
         "app.pipeline.scrape_tasks.scrape_pages": {"queue": "scrape"},
     },

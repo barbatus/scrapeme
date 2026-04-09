@@ -20,7 +20,7 @@ class ScrapeRequest(BaseModel):
     prompt: str | None = Field(None, description="Extraction prompt")
     schema_: dict[str, Any] | None = Field(None, alias="schema", description="JSON schema for structured output")
     use_proxy: bool = Field(False, description="Use proxy for scraping")
-    block_images: bool = Field(False, description="Block image loading in browser")
+    block_images: bool = Field(True, description="Block image loading in browser")
     block_styles: bool = Field(False, description="Block CSS and font loading in browser")
     use_cache: bool = Field(True, description="Use cached scrape results for URLs")
     html: bool = Field(False, description="Use raw HTML (instead of markdown) for extraction")

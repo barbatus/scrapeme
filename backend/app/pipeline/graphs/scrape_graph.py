@@ -101,7 +101,7 @@ class ScrapeState(BaseModel):
     schema_json_: dict[str, Any] | None = Field(None, alias="schema_json")
     models: list[ModelEnum]
     use_proxy: bool = False
-    block_images: bool = False
+    block_images: bool = True
     block_styles: bool = False
     use_cache: bool = False
     html: bool = False

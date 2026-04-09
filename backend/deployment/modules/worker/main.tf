@@ -118,7 +118,8 @@ resource "kubernetes_deployment" "worker" {
           name = var.image_pull_secret
         }
 
-        node_selector = var.node_selector
+        node_selector                 = var.node_selector
+        termination_grace_period_seconds = 90
 
         container {
           name              = var.name

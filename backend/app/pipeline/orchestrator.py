@@ -70,7 +70,7 @@ def create_execution(
     schema_json: dict[str, object] | None = None,
     models: list[ModelEnum] | None = None,
     use_proxy: bool = False,
-    block_images: bool = False,
+    block_images: bool = True,
     block_styles: bool = False,
     use_cache: bool = False,
     html: bool = False,
@@ -201,6 +201,7 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
 
         next_node_name = type(node_or_end).__name__
         is_polling = next_node_name == current_node
+
         graph_execution_service.save_state(
             execution_id,
             state.model_dump(mode="json"),
@@ -208,15 +209,15 @@ def tick(execution_id: str) -> dict[str, str | bool | None]:
             current_node_progress=state.current_node_progress if is_polling else 0,
             progress=state.progress,
         )
-
         publish_progress(execution_id, progress=state.progress)
 
+        countdown = POLL_TICK_SEC if is_polling else TICK_INTERVAL_SEC
         tick_graph.apply_async(
             kwargs={"execution_id": execution_id},
             task_id=_tick_task_id(execution_id),
             queue="admin",
             priority=0,
-            countdown=POLL_TICK_SEC if is_polling else TICK_INTERVAL_SEC,
+            countdown=countdown,
         )
 
         return {"execution_id": execution_id, "done": False, "next_node": next_node_name}

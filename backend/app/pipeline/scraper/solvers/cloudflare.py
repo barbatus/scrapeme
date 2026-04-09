@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from app.pipeline.scraper.browsers.page_session import BrowserPageSession as PageSession
 
-from .capsolver_client import solve as capsolver_solve
+from .capsolver_client import async_solve
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +49,9 @@ async def _extract_turnstile_site_key(page: PageSession) -> str | None:
     return None
 
 
-def _solve_turnstile_capsolver(site_key: str, page_url: str) -> str | None:
+async def _solve_turnstile_capsolver(site_key: str, page_url: str) -> str | None:
     """Solve a Cloudflare Turnstile widget via CapSolver (proxyless)."""
-    solution = capsolver_solve(
+    solution = await async_solve(
         {
             "type": "AntiTurnstileTaskProxyLess",
             "websiteURL": page_url,
@@ -78,7 +78,7 @@ async def solve_cloudflare_challenge(page: PageSession, *, domain: str) -> None:
     site_key = await _extract_turnstile_site_key(page)
     if site_key:
         logger.info(f"cloudflare_solver.dom_sitekey={site_key[:16]}... domain={domain}")
-        token = _solve_turnstile_capsolver(site_key, url)
+        token = await _solve_turnstile_capsolver(site_key, url)
         if token:
             await _inject_turnstile_token(page, token)
             logger.info(f"cloudflare_solver.turnstile_injected domain={domain}")

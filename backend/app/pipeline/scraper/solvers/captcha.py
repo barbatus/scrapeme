@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from app.pipeline.scraper.helpers import PageSession
 
-from .capsolver_client import solve_hcaptcha, solve_recaptcha_v2
+from .capsolver_client import async_solve
 from .detectors import detect_captcha
 
 logger = logging.getLogger(__name__)
@@ -40,10 +40,14 @@ async def _solve_captcha_challenge(page: PageSession, url: str) -> bool:
     logger.info(f"captcha.solving {captcha_type} for {url}")
 
     if captcha_type in ("recaptcha_v2", "recaptcha_v2_enterprise"):
-        enterprise = captcha_type == "recaptcha_v2_enterprise"
-        solution = solve_recaptcha_v2(url, sitekey, enterprise=enterprise)
+        task_type = (
+            "ReCaptchaV2EnterpriseTaskProxyLess"
+            if captcha_type == "recaptcha_v2_enterprise"
+            else "ReCaptchaV2TaskProxyLess"
+        )
+        solution = await async_solve({"type": task_type, "websiteURL": url, "websiteKey": sitekey})
     elif captcha_type == "hcaptcha":
-        solution = solve_hcaptcha(url, sitekey)
+        solution = await async_solve({"type": "HCaptchaTaskProxyLess", "websiteURL": url, "websiteKey": sitekey})
     else:
         logger.warning(f"captcha.unsupported type={captcha_type}")
         return False
