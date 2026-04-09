@@ -8,7 +8,7 @@ import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.pipeline.scraper.browsers.page_session import BrowserPageSession as PageSession
+    from ..browsers.page_session import BrowserPageSession as PageSession
 
 from .capsolver_client import async_solve
 

@@ -2,6 +2,16 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
+from .camoufox_browser import CamoufoxBrowser, ProxyAuth
+from .cdp_session import CDPBrowserPool
+from .get_session import (
+    BrowserSession,
+    close_cached_browsers,
+    get_camoufox,
+    get_cdp_pool,
+)
+from .page_session import BrowserPageSession
+
 
 @runtime_checkable
 class WrappedPage(Protocol):
@@ -27,3 +37,15 @@ class WrappedContext(Protocol):
         url: str,
         handler: object,
     ) -> None: ...
+
+
+__all__ = [
+    "BrowserPageSession",
+    "BrowserSession",
+    "CamoufoxBrowser",
+    "CDPBrowserPool",
+    "ProxyAuth",
+    "close_cached_browsers",
+    "get_camoufox",
+    "get_cdp_pool",
+]

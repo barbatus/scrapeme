@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.pipeline.scraper.browsers.page_session import BrowserPageSession as PageSession
-    from app.pipeline.scraper.solvers import ChallengeResult
+    from .browsers.page_session import BrowserPageSession as PageSession
+    from .solvers import ChallengeResult
 
 __all__ = ["PageSession", "ScrapeStats"]
 

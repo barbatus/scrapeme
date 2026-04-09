@@ -7,8 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from app.db.models.execution import ChallengeProvider, ChallengeStatus, ChallengeType
-
+from ..models import ChallengeProvider, ChallengeStatus, ChallengeType
 from .captcha import solve_captcha
 from .cloudflare import is_cloudflare_challenge, solve_cloudflare_challenge
 from .datadome import is_datadome_challenge, solve_datadome_challenge
@@ -16,7 +15,7 @@ from .detectors import accept_all_cookies, detect_bot, detect_captcha, detect_pr
 from .press_and_hold import solve_press_and_hold
 
 if TYPE_CHECKING:
-    from app.pipeline.scraper.helpers import PageSession
+    from ..helpers import PageSession
 
 logger = logging.getLogger(__name__)
 

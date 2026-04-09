@@ -14,20 +14,22 @@ from urllib.parse import urlparse
 import hrequests
 from markdownify import markdownify as md
 
-from app.pipeline.scraper.browsers.get_session import BrowserSession
+from .browsers.get_session import BrowserSession
 
 if TYPE_CHECKING:
+    from playwright._impl._api_structures import SetCookieParam
     from playwright.async_api import StorageState
-from app.pipeline.scraper.browsers.page_session import BrowserPageSession
-from app.pipeline.scraper.consent_cookies import CONSENT_COOKIES
-from app.pipeline.scraper.exceptions import BotDetectedException
-from app.pipeline.scraper.helpers import ScrapeStats
-from app.pipeline.scraper.solvers import (
+from .browsers.page_session import BrowserPageSession
+from .consent_cookies import CONSENT_COOKIES
+from .exceptions import BotDetectedException
+from .helpers import ScrapeStats
+from .solvers import (
     ChallengeResult,
     accept_all_cookies,
     detect_bot,
     solve_challenges,
 )
+from .solvers.settings import configure as configure_solvers
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +125,15 @@ async def _extract_page_content(
     raise last_err
 
 
+def _apply_solver_settings(settings: SolverSettings) -> None:
+    configure_solvers(
+        capsolver_api_key=settings.capsolver_api_key,
+        captcha_token=settings.captcha_token,
+        proxy_username=settings.proxy_username,
+        proxy_pwd=settings.proxy_pwd,
+    )
+
+
 async def scrape_md(
     *,
     config: ScraperConfig,
@@ -132,6 +143,9 @@ async def scrape_md(
     start_time: float | None = None,
 ) -> ScrapeResultBrowser:
     start_time = start_time or monotonic()
+
+    if config.solver_settings:
+        _apply_solver_settings(config.solver_settings)
 
     page: BrowserPageSession | None = None
     try:
@@ -144,7 +158,8 @@ async def scrape_md(
                 block_styles=config.block_styles,
             )
         try:
-            await page.inject_cookies(CONSENT_COOKIES)
+            cookies_to_inject = config.cookies if config.cookies is not None else CONSENT_COOKIES
+            await page.inject_cookies(cookies_to_inject)
         except Exception:
             logger.debug("scrape.consent_cookies_skipped", extra={"url": config.url})
 
@@ -168,7 +183,8 @@ async def scrape_md(
         await accept_all_cookies(page)
 
         url, domain, html = await _extract_page_content(page)
-        markdown = html_to_markdown(html)
+        convert = config.markdown_fn or html_to_markdown
+        markdown = convert(html)
 
         duration = round(monotonic() - start_time, 2)
 
@@ -296,6 +312,16 @@ def fast_scrape_md(urls: list[str], *, use_proxy: bool = False) -> list[ScrapeRe
 
 
 @dataclass
+class SolverSettings:
+    """API keys and proxy credentials for captcha solvers."""
+
+    capsolver_api_key: str
+    captcha_token: str
+    proxy_username: str | None = None
+    proxy_pwd: str | None = None
+
+
+@dataclass
 class ScraperConfig:
     url: str
     max_retry: int = 5
@@ -308,6 +334,9 @@ class ScraperConfig:
     block_images: bool = True
     block_styles: bool = False
     browser_state: dict[str, object] | None = None
+    cookies: list[SetCookieParam] | None = None
+    solver_settings: SolverSettings | None = None
+    markdown_fn: Callable[[str], str] | None = None
 
     def copy_with(
         self,
@@ -334,4 +363,7 @@ class ScraperConfig:
             block_images=block_images if block_images is not None else self.block_images,
             block_styles=block_styles if block_styles is not None else self.block_styles,
             browser_state=self.browser_state,
+            cookies=self.cookies,
+            solver_settings=self.solver_settings,
+            markdown_fn=self.markdown_fn,
         )

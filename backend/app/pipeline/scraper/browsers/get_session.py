@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from playwright.async_api import StorageState
 
-from app.settings import settings
-
 from .camoufox_browser import MAX_MEMORY_MB, CamoufoxBrowser, ProxyAuth
 from .cdp_session import CDPBrowserPool
 
@@ -25,6 +23,8 @@ def get_camoufox(
     use_headless: bool = False,
     block_images: bool = False,
     browser_state: StorageState | None = None,
+    proxy_username: str | None = None,
+    proxy_pwd: str | None = None,
 ) -> CamoufoxBrowser:
     """Get or create the camoufox browser singleton."""
     global _camoufox
@@ -40,8 +40,9 @@ def get_camoufox(
     if _camoufox is not None:
         return _camoufox
 
+    proxy_auth = ProxyAuth(username=proxy_username, key=proxy_pwd) if proxy_username and proxy_pwd else None
     _camoufox = CamoufoxBrowser(
-        proxy_auth=ProxyAuth(username=settings.proxy_username, key=settings.proxy_pwd),
+        proxy_auth=proxy_auth,
         use_headless=use_headless,
         block_images=block_images,
         browser_state=browser_state,
@@ -49,16 +50,17 @@ def get_camoufox(
     return _camoufox
 
 
-def get_cdp_pool() -> CDPBrowserPool | None:
+def get_cdp_pool(cdp_url: str) -> CDPBrowserPool | None:
     """Get or create the CDP browser pool singleton."""
     global _cdp_pool, _cdp_pool_failed
+
     if _cdp_pool is not None:
         return _cdp_pool
     if _cdp_pool_failed:
         return None
 
     try:
-        _cdp_pool = CDPBrowserPool(endpoint_url=settings.cdp_url)
+        _cdp_pool = CDPBrowserPool(endpoint_url=cdp_url)
     except Exception as e:
         logger.warning(f"cdp_pool.unavailable: {e}")
         _cdp_pool_failed = True

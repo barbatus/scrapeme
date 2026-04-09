@@ -7,7 +7,7 @@ import logging
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.pipeline.scraper.helpers import PageSession
+    from ..helpers import PageSession
 
 from .detectors import detect_press_and_hold
 

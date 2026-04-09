@@ -8,10 +8,9 @@ import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.pipeline.scraper.helpers import PageSession
+    from ..helpers import PageSession
 
-from app.settings import settings
-
+from .settings import get_proxy_pwd, get_proxy_username
 from .twocaptcha_client import async_solve_datadome
 
 logger = logging.getLogger(__name__)
@@ -55,7 +54,7 @@ async def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
         logger.warning(f"datadome_solver.ip_banned domain={domain}")
         return
 
-    if not settings.proxy_username or not settings.proxy_pwd:
+    if not get_proxy_username() or not get_proxy_pwd():
         logger.warning(f"datadome_solver.no_proxy domain={domain}")
         return
 
@@ -68,8 +67,8 @@ async def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
         captcha_url=captcha_url,
         page_url=page_url,
         user_agent=browser_ua,
-        proxy_username=settings.proxy_username,
-        proxy_password=settings.proxy_pwd,
+        proxy_username=get_proxy_username(),
+        proxy_password=get_proxy_pwd(),
     )
 
     if not result:

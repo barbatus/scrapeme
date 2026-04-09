@@ -7,15 +7,14 @@ from typing import Any
 import capsolver
 from capsolver.capsolver import Capsolver
 
-from app.settings import settings
+from .settings import get_capsolver_api_key
 
 logger = logging.getLogger(__name__)
-
-capsolver.api_key = settings.capsolver_api_key
 
 
 def solve(task: dict[str, Any]) -> dict[str, Any] | None:
     """Solve a captcha task via CapSolver. Returns the solution dict or None."""
+    capsolver.api_key = get_capsolver_api_key()
     try:
         solution: dict[str, Any] = Capsolver.solve(task)
         logger.info("capsolver.solved")

@@ -20,11 +20,13 @@ from app.pipeline.scraper.helpers import ScrapeStats
 from app.pipeline.scraper.scrapers import (
     ScraperConfig,
     ScrapeResultBrowser,
+    SolverSettings,
     parse_domain,
     scrape_md,
 )
 from app.services.domain_state import DomainState, domain_state_service
 from app.services.scrape_cache import set_cached_scrape
+from app.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +76,12 @@ def scrape_pages(
     domains = [parse_domain(url) for url in urls]
     domain_states = domain_state_service.load(*domains)
 
-    browser_pool = get_camoufox(use_headless=use_headless, block_images=block_images)
+    browser = get_camoufox(
+        use_headless=use_headless,
+        block_images=block_images,
+        proxy_username=settings.proxy_username,
+        proxy_pwd=settings.proxy_pwd,
+    )
 
     def make_config(url: str) -> ScraperConfig:
         ds = domain_states.get(parse_domain(url))
@@ -89,6 +96,12 @@ def scrape_pages(
             block_images=block_images,
             block_styles=block_styles,
             browser_state=ds.browser_state if ds else None,
+            solver_settings=SolverSettings(
+                capsolver_api_key=settings.capsolver_api_key,
+                captcha_token=settings.captcha_token,
+                proxy_username=settings.proxy_username,
+                proxy_pwd=settings.proxy_pwd,
+            ),
         )
         if timeout is not None:
             cfg = cfg.copy_with(timeout=timeout)
@@ -140,7 +153,7 @@ def scrape_pages(
     async def _scrape_with_timeout(url: str) -> ScrapeResultBrowser:
         cfg = make_config(url)
         return await asyncio.wait_for(
-            scrape_md(config=cfg, browser=browser_pool, start_time=monotonic()),
+            scrape_md(config=cfg, browser=browser, start_time=monotonic()),
             timeout=cfg.timeout + 60,  # navigation timeout + 60s for bot detection/solving
         )
 
@@ -154,7 +167,7 @@ def scrape_pages(
 
     camoufox_gathered = cast(
         list[ScrapeResultBrowser | BaseException],
-        browser_pool.execute(phase1()),
+        browser.execute(phase1()),
     )
     batch_duration = round(monotonic() - batch_start, 2)
     batch_had_error = any(
@@ -176,7 +189,7 @@ def scrape_pages(
             results[i] = save_and_build_result(url, r, batch_duration=batch_duration)
 
     # Phase 2: retry bot-detected URLs on CDP
-    cdp_pool = get_cdp_pool() if cdp_retries and not skip_cdp else None
+    cdp_pool = get_cdp_pool(cdp_url=settings.cdp_url) if cdp_retries and not skip_cdp else None
     if cdp_retries and cdp_pool is None:
         for idx, exc in cdp_retries:
             results[idx] = BrowserScrapeResult(

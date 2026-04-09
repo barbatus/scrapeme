@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.pipeline.scraper.helpers import ScrapeStats
-    from app.pipeline.scraper.scrapers import ScraperConfig
+    from .helpers import ScrapeStats
+    from .scrapers import ScraperConfig
 
 
 class ScraperException(Exception):

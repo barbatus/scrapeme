@@ -13,7 +13,7 @@ from markdownify import markdownify as md
 if TYPE_CHECKING:
     from hrequests.parser import Element
 
-    from app.pipeline.scraper.helpers import PageSession
+    from ..helpers import PageSession
 
 logger = logging.getLogger(__name__)
 

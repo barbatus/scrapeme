@@ -7,7 +7,7 @@ from typing import Any
 
 from twocaptcha import TwoCaptcha
 
-from app.settings import settings
+from .settings import get_captcha_token
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ def solve_datadome(
     proxy_password: str,
 ) -> dict[str, Any] | None:
     """Solve a DataDome challenge via 2Captcha."""
-    solver = TwoCaptcha(settings.captcha_token, defaultTimeout=30, pollingInterval=5)
+    solver = TwoCaptcha(get_captcha_token(), defaultTimeout=30, pollingInterval=5)
 
     proxy = {
         "type": "HTTP",
@@ -50,10 +50,10 @@ def solve_perimeterx(
     proxy_password: str,
 ) -> dict[str, Any] | None:
     """Solve a PerimeterX / HUMAN challenge via 2Captcha."""
-    if not settings.captcha_token:
+    if not get_captcha_token():
         return None
 
-    solver = TwoCaptcha(settings.captcha_token, defaultTimeout=30, pollingInterval=5)
+    solver = TwoCaptcha(get_captcha_token(), defaultTimeout=30, pollingInterval=5)
 
     proxy = {
         "type": "HTTP",
