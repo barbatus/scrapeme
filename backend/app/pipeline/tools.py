@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 import uuid
 from typing import TypeVar, overload
@@ -14,6 +15,8 @@ from app.pipeline.agents.extractor import ExtractionBatch
 from app.pipeline.llm import ModelEnum
 
 T = TypeVar("T", bound=BaseModel)
+
+logger = logging.getLogger(__name__)
 
 
 def scrape_task_id(url: str) -> str:
@@ -147,3 +150,15 @@ def is_task_ready(task_id: str) -> bool:
         if ar.ready():
             return True
     return False
+
+
+def is_task_lost(task_id: str) -> bool:
+    """Check if a task is truly lost — PENDING in result backend and not in any queue."""
+    from app.pipeline.worker import agents_app, scraper_app
+
+    for app in (scraper_app, agents_app):
+        ar: AsyncResult[dict[str, str | int | float | bool | None]] = AsyncResult(task_id, app=app)
+        if ar.state != "PENDING":
+            return False
+
+    return True

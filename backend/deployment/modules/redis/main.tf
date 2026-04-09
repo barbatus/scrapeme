@@ -43,12 +43,12 @@ resource "kubernetes_stateful_set" "redis" {
 
           resources {
             requests = {
-              cpu    = "100m"
-              memory = "128Mi"
+              cpu    = "250m"
+              memory = "1Gi"
             }
             limits = {
-              cpu    = "250m"
-              memory = "256Mi"
+              cpu    = "1000m"
+              memory = "4Gi"
             }
           }
         }

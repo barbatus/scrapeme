@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     # LLM Providers
     openrouter_api_key: str
     llm_response_timeout_sec: int = 300
-    agent_task_timeout_sec: int = 1200
+    agent_task_timeout_sec: int = 420
 
     # Scraper
     proxy_url: str
@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     capsolver_api_key: str
     captcha_token: str
     cdp_url: str  # CDP WebSocket endpoint
+    scrape_task_timeout_sec: int = 180
 
     # FingerprintJS Pro (bot detection testing)
     fpjs_public_key: str = ""

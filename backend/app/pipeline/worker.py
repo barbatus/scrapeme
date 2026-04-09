@@ -75,6 +75,7 @@ scraper_app.conf.update(
         "app.pipeline.scrape_tasks.scrape_pages": {"queue": "scrape"},
     },
     broker_connection_retry_on_startup=True,
+    visibility_timeout=settings.scrape_task_timeout_sec,
 )
 
 

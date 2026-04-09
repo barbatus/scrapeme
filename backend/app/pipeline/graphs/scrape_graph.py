@@ -39,14 +39,21 @@ from app.pipeline.tools import (
     enqueue_batch_extraction,
     enqueue_scrape_batch,
     get_task_result,
+    is_task_lost,
     is_task_ready,
 )
 from app.pipeline.usage import AIUsageStats
 from app.services.scrape_cache import get_cached_scrape
+from app.settings import settings
 
 logger = logging.getLogger(__name__)
 
+
 DRAIN_TIMEOUT_SEC: int = 3600  # 1h
+# Grace periods before declaring a PENDING task as lost.
+# Must exceed the respective visibility_timeout so RabbitMQ has time to redeliver.
+SCRAPE_LOST_TASK_GRACE_SEC: int = settings.scrape_task_timeout_sec + 60
+EXTRACT_LOST_TASK_GRACE_SEC: int = settings.agent_task_timeout_sec + 60
 TOTAL_PHASES: int = 3
 
 _RT = TypeVar("_RT", bound=BaseModel)
@@ -165,9 +172,12 @@ def drain_tasks(
     result_type: type[_RT],
     log_prefix: str,
     timeout_sec: int,
+    lost_task_grace_sec: int,
 ) -> list[tuple[str, _RT]]:
     """Drain completed tasks, returning (task_id, result) tuples."""
     timed_out = step.started_at > 0 and (time.time() - step.started_at) > timeout_sec
+    elapsed = time.time() - step.started_at if step.started_at > 0 else 0
+    check_lost = elapsed > lost_task_grace_sec
     results: list[tuple[str, _RT]] = []
 
     for task_id in step.batch_task_ids:
@@ -185,6 +195,16 @@ def drain_tasks(
         elif timed_out:
             logger.warning(f"{log_prefix}.timeout", extra={"task_id": task_id})
             step.done.add(BatchStatus(status="failed", task_id=task_id, urls=urls, error_message="Drain timeout"))
+        elif check_lost and is_task_lost(task_id):
+            logger.warning(f"{log_prefix}.task_lost", extra={"task_id": task_id, "elapsed_sec": elapsed})
+            step.done.add(
+                BatchStatus(
+                    status="failed",
+                    task_id=task_id,
+                    urls=urls,
+                    error_message="Task lost",
+                )
+            )
 
     return results
 
@@ -376,6 +396,7 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             result_type=BatchScrapeResult,
             log_prefix="graph.drain_scrapes",
             timeout_sec=DRAIN_TIMEOUT_SEC,
+            lost_task_grace_sec=SCRAPE_LOST_TASK_GRACE_SEC,
         )
 
         batch_by_task = {task_id: batch for task_id, batch in scrape_batches}
@@ -440,6 +461,7 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             result_type=BatchExtractionResult,
             log_prefix="graph.wait_extracts",
             timeout_sec=DRAIN_TIMEOUT_SEC,
+            lost_task_grace_sec=EXTRACT_LOST_TASK_GRACE_SEC,
         )
 
         batch_by_task = {task_id: batch for task_id, batch in batch_results}
