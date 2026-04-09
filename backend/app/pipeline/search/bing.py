@@ -21,9 +21,14 @@ def _resolve_bing_redirect(url: str) -> str:
             # Bing encodes: "a1" prefix + base64(actual_url)
             if token.startswith("a1"):
                 try:
-                    decoded = base64.b64decode(token[2:] + "==").decode("utf-8", errors="ignore")
-                    if decoded.startswith("http"):
-                        return decoded
+                    raw = token[2:]
+                    # Fix base64 padding
+                    raw += "=" * (-len(raw) % 4)
+                    decoded = base64.b64decode(raw).decode("utf-8", errors="replace")
+                    # Strip trailing non-URL bytes (Bing sometimes appends junk)
+                    clean = decoded.split("\x00")[0].split("\n")[0].strip()
+                    if clean.startswith("http"):
+                        return clean
                 except Exception:
                     return url
     return url
@@ -47,5 +52,8 @@ def extract_bing_results(html: str) -> list[SearchResult]:
         desc_el = li.select_one("p, div.b_caption p")
         desc = desc_el.get_text(strip=True) if desc_el else None
         resolved = sanitize_url(_resolve_bing_redirect(href))
+        # Skip unresolved Bing tracking links (no usable destination URL)
+        if "bing.com/ck/a" in resolved:
+            continue
         results.append(SearchResult(title=title, url=resolved, description=desc))
     return results

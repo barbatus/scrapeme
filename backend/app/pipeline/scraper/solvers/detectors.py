@@ -42,7 +42,6 @@ CHECK_BOT_RE: re.Pattern[str] = re.compile(
         r"|just\s+a\s+moment"
         r"|verify\s+you\s+are\s+human"
         r"|pardon\s+our\s+interruption"
-        r"|please\s+enable\s+javascript"
     ),
     re.I | re.DOTALL,
 )

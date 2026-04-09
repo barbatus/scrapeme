@@ -58,6 +58,7 @@ docker-down:
 
 docker-build:
 	docker compose build
+	docker compose up -d
 
 DEPLOY_ENV ?= staging
 TF_DIR = deployment/environments/hetzner

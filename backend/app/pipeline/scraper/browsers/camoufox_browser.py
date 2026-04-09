@@ -125,16 +125,13 @@ class CamoufoxBrowser:
         asyncio.run_coroutine_threadsafe(self._async_init(), self._engine.loop).result()
 
     async def _async_init(self) -> None:
-        os_name = OS_MAP.get(platform.system(), "linux")
         self._browser = await AsyncNewBrowser(  # type: ignore[call-overload]
             self._engine.playwright,
-            os=os_name,
+            os="windows",
             i_know_what_im_doing=True,
             geoip=False,
             **self._launch_options,
         )
-        # Cache proxy geo once at startup — avoids a blocking HTTP call to ip-api.com
-        # through the proxy for every page creation.
         self._cached_webrtc_ip: str | None = None
         self._cached_timezone: str | None = None
         self.has_proxy: bool = False
@@ -170,36 +167,34 @@ class CamoufoxBrowser:
         if self._browser is None:
             raise RuntimeError("Browser not started")
 
-        # No proxy, or proxy unavailable → create fresh context each time
-        # to avoid state accumulation that triggers bot detection.
-        if not use_proxy or not self._proxy or (use_proxy and not self._cached_webrtc_ip):
-            if use_proxy and not self._cached_webrtc_ip:
-                logger.warning("camoufox.proxy_unavailable: falling back to no-proxy")
-            ctx = await AsyncNewContext(
-                self._browser,
-                ignore_https_errors=True,
-                extra_http_headers={"accept-encoding": "identity"},
-            )
-            page = await ctx.new_page()
-            return BrowserPageSession(page, ctx, shared=False)
-
-        # Proxy requested → create a fresh context so the residential IP rotates per request.
-        # Pass cached webrtc_ip + timezone to bypass AsyncNewContext's blocking geo lookup.
         ctx_kwargs: dict[str, Any] = {
             "ignore_https_errors": True,
             "accept_downloads": accept_downloads,
             "extra_http_headers": {"accept-encoding": "identity"},
         }
-        if self._cached_timezone:
-            ctx_kwargs["timezone_id"] = self._cached_timezone
+
+        if use_proxy and self._proxy and self._cached_webrtc_ip:
+            if self._cached_timezone:
+                ctx_kwargs["timezone_id"] = self._cached_timezone
+            ctx = await AsyncNewContext(
+                self._browser,
+                proxy=self._proxy.to_playwright(),
+                webrtc_ip=self._cached_webrtc_ip,
+                **ctx_kwargs,
+            )
+            page = await ctx.new_page()
+            page.set_default_timeout(60_000)
+            return BrowserPageSession(page, ctx, shared=False)
+
+        if use_proxy and (not self._proxy or not self._cached_webrtc_ip):
+            logger.warning("camoufox.proxy_unavailable: falling back to no-proxy")
+
         ctx = await AsyncNewContext(
             self._browser,
-            proxy=self._proxy.to_playwright(),
-            webrtc_ip=self._cached_webrtc_ip or "",
             **ctx_kwargs,
         )
         page = await ctx.new_page()
-        page.set_default_timeout(60_000)  # 60s default for all Playwright operations
+        page.set_default_timeout(60_000)
         return BrowserPageSession(page, ctx, shared=False)
 
     async def async_release_page(self, page: BrowserPageSession) -> None:
