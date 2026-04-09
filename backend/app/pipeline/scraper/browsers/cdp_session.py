@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from playwright.async_api import BrowserContext, async_playwright
 
-from app.pipeline.scraper.browsers.page_session import BrowserPageSession
+from .page_session import BrowserPageSession
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine

@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from playwright.async_api import StorageState
 
-from app.settings import settings
-
 from .camoufox_browser import MAX_MEMORY_MB, CamoufoxBrowser, ProxyAuth
 from .cdp_session import CDPBrowserPool
 
@@ -20,6 +18,37 @@ _camoufox: CamoufoxBrowser | None = None
 _cdp_pool: CDPBrowserPool | None = None
 _cdp_pool_failed: bool = False
 
+_proxy_username: str = ""
+_proxy_pwd: str = ""
+_cdp_url: str = ""
+
+
+def configure(
+    *,
+    proxy_username: str = "",
+    proxy_pwd: str = "",
+    cdp_url: str = "",
+) -> None:
+    global _proxy_username, _proxy_pwd, _cdp_url
+    _proxy_username = proxy_username
+    _proxy_pwd = proxy_pwd
+    _cdp_url = cdp_url
+
+
+def _ensure_configured() -> None:
+    """Auto-configure from app.settings if available and not yet configured."""
+    global _proxy_username, _proxy_pwd, _cdp_url
+    if _proxy_username or _cdp_url:
+        return
+    try:
+        from app.settings import settings
+
+        _proxy_username = settings.proxy_username
+        _proxy_pwd = settings.proxy_pwd
+        _cdp_url = settings.cdp_url
+    except ImportError:
+        pass
+
 
 def get_camoufox(
     use_headless: bool = False,
@@ -28,6 +57,7 @@ def get_camoufox(
 ) -> CamoufoxBrowser:
     """Get or create the camoufox browser singleton."""
     global _camoufox
+    _ensure_configured()
 
     if _camoufox is not None:
         mem = _camoufox.memory_mb()
@@ -40,8 +70,9 @@ def get_camoufox(
     if _camoufox is not None:
         return _camoufox
 
+    proxy_auth = ProxyAuth(username=_proxy_username, key=_proxy_pwd) if _proxy_username else None
     _camoufox = CamoufoxBrowser(
-        proxy_auth=ProxyAuth(username=settings.proxy_username, key=settings.proxy_pwd),
+        proxy_auth=proxy_auth,
         use_headless=use_headless,
         block_images=block_images,
         browser_state=browser_state,
@@ -52,13 +83,19 @@ def get_camoufox(
 def get_cdp_pool() -> CDPBrowserPool | None:
     """Get or create the CDP browser pool singleton."""
     global _cdp_pool, _cdp_pool_failed
+    _ensure_configured()
+
     if _cdp_pool is not None:
         return _cdp_pool
     if _cdp_pool_failed:
         return None
 
+    if not _cdp_url:
+        _cdp_pool_failed = True
+        return None
+
     try:
-        _cdp_pool = CDPBrowserPool(endpoint_url=settings.cdp_url)
+        _cdp_pool = CDPBrowserPool(endpoint_url=_cdp_url)
     except Exception as e:
         logger.warning(f"cdp_pool.unavailable: {e}")
         _cdp_pool_failed = True

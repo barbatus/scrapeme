@@ -17,6 +17,7 @@ from markdownify import markdownify as md
 from app.pipeline.scraper.browsers.get_session import BrowserSession
 
 if TYPE_CHECKING:
+    from playwright._impl._api_structures import SetCookieParam
     from playwright.async_api import StorageState
 from app.pipeline.scraper.browsers.page_session import BrowserPageSession
 from app.pipeline.scraper.consent_cookies import CONSENT_COOKIES
@@ -144,7 +145,8 @@ async def scrape_md(
                 block_styles=config.block_styles,
             )
         try:
-            await page.inject_cookies(CONSENT_COOKIES)
+            cookies_to_inject = config.cookies if config.cookies is not None else CONSENT_COOKIES
+            await page.inject_cookies(cookies_to_inject)
         except Exception:
             logger.debug("scrape.consent_cookies_skipped", extra={"url": config.url})
 
@@ -308,6 +310,7 @@ class ScraperConfig:
     block_images: bool = True
     block_styles: bool = False
     browser_state: dict[str, object] | None = None
+    cookies: list[SetCookieParam] | None = None
 
     def copy_with(
         self,
@@ -334,4 +337,5 @@ class ScraperConfig:
             block_images=block_images if block_images is not None else self.block_images,
             block_styles=block_styles if block_styles is not None else self.block_styles,
             browser_state=self.browser_state,
+            cookies=self.cookies,
         )
