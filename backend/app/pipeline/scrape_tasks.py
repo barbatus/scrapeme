@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from app.db.models.execution import ChallengeResultItem
 from app.metrics import observe_scrape, observe_scrape_batch, observe_scrape_queue_wait
 from app.pipeline.scraper.browsers.get_session import get_camoufox, get_cdp_pool
-from app.pipeline.scraper.exceptions import BotDetectedException
+from app.pipeline.scraper.exceptions import BotDetectedException, BrowserClosedError
 from app.pipeline.scraper.helpers import ScrapeStats
 from app.pipeline.scraper.scrapers import (
     ScraperConfig,
@@ -55,6 +55,9 @@ class BatchScrapeResult(BaseModel):
 @shared_task(
     name="app.pipeline.scrape_tasks.scrape_pages",
     bind=True,
+    autoretry_for=(BrowserClosedError,),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 2},
 )
 def scrape_pages(
     self: Any,
@@ -100,6 +103,9 @@ def scrape_pages(
     def make_config(url: str) -> ScraperConfig:
         ds = domain_states.get(parse_domain(url))
         resolved_proxy = True if use_proxy else (ds.proxy_used if ds else False)
+        cached_cookies: list[Any] = []
+        if ds and ds.browser_state:
+            cached_cookies = list(ds.browser_state.get("cookies") or [])
         cfg = ScraperConfig(
             url=url,
             use_proxy=resolved_proxy,
@@ -108,6 +114,7 @@ def scrape_pages(
             skip_cdp=skip_cdp,
             block_images=block_images,
             block_styles=block_styles,
+            cookies=cached_cookies,
             browser_state=ds.browser_state if ds else None,
             extra_headers=extra_headers,
             proxy_session_id=ds.proxy_session_id if ds else None,
@@ -166,7 +173,7 @@ def scrape_pages(
     # Phase 1: scrape all URLs in parallel via browser pool
     batch_start = monotonic()
 
-    async def _scrape_with_timeout(url: str) -> ScrapeResultBrowser:
+    async def scrape_with_timeout(url: str) -> ScrapeResultBrowser:
         cfg = make_config(url)
         return await asyncio.wait_for(
             scrape_md(config=cfg, browser=browser, start_time=monotonic()),
@@ -176,7 +183,7 @@ def scrape_pages(
     async def phase1() -> list[object]:
         return list(
             await asyncio.gather(
-                *[_scrape_with_timeout(url) for url in urls],
+                *[scrape_with_timeout(url) for url in urls],
                 return_exceptions=True,
             )
         )
@@ -185,6 +192,12 @@ def scrape_pages(
         list[ScrapeResultBrowser | BaseException],
         browser.execute(phase1()),
     )
+
+    for r in camoufox_gathered:
+        if isinstance(r, BrowserClosedError):
+            logger.warning("scrape_pages.browser_closed", extra={"url_count": len(urls)})
+            raise r
+
     batch_duration = round(monotonic() - batch_start, 2)
     batch_had_error = any(
         isinstance(r, BaseException) or (isinstance(r, ScrapeResultBrowser) and not r.markdown)
@@ -201,7 +214,18 @@ def scrape_pages(
             cdp_retries.append((i, r))
             _clear_session(parse_domain(url))
         elif isinstance(r, BaseException):
-            results[i] = BrowserScrapeResult(url=url, error=str(r), batch_duration_sec=batch_duration).model_dump()
+            stats = getattr(r, "stats", None)
+            results[i] = BrowserScrapeResult(
+                url=url,
+                error=str(r),
+                batch_duration_sec=batch_duration,
+                duration_sec=stats.duration_sec if stats else 0.0,
+                proxy_used=stats.proxy_used if stats else False,
+                headless_used=stats.headless_used if stats else True,
+                cdp_used=stats.cdp_used if stats else False,
+                attempts=stats.attempts if stats else 0,
+                traffic_bytes=stats.traffic_bytes if stats else 0,
+            ).model_dump()
             _clear_session(parse_domain(url))
         else:
             results[i] = save_and_build_result(url, r, batch_duration=batch_duration)

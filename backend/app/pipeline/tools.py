@@ -151,13 +151,65 @@ def is_task_ready(task_id: str) -> bool:
     return False
 
 
+def count_workers_for_queue(queue_name: str) -> int:
+    """Return the number of worker processes currently consuming ``queue_name``."""
+    from app.pipeline.worker import agents_app, scraper_app
+
+    workers = 0
+    for app in (scraper_app, agents_app):
+        try:
+            active_queues = app.control.inspect(timeout=2.0).active_queues() or {}
+        except Exception:  # noqa S112
+            continue
+        for qs in active_queues.values():
+            if qs and any(q.get("name") == queue_name for q in qs):
+                workers += 1
+    return max(1, workers)
+
+
+def broker_queue_depth(queue_name: str) -> int | None:
+    """Return total messages currently in the broker queue, or None on error."""
+    from kombu import Queue
+
+    from app.pipeline.worker import agents_app, scraper_app
+
+    for app in (scraper_app, agents_app):
+        try:
+            with app.connection_for_read() as conn:
+                ch = conn.default_channel
+                q = Queue(queue_name, channel=ch)
+                ok = q.queue_declare(passive=True)
+                return int(ok.message_count)
+        except Exception:  # noqa S112
+            continue
+    return None
+
+
 def is_task_lost(task_id: str) -> bool:
-    """Check if a task is truly lost — PENDING in result backend and not in any queue."""
+    """Check if a task is truly lost — PENDING and not currently being held by any worker.
+
+    "PENDING" is the default response when the result backend has no record of a task, which includes both
+    "genuinely lost" and "currently executing / reserved / scheduled by some worker".
+    """
     from app.pipeline.worker import agents_app, scraper_app
 
     for app in (scraper_app, agents_app):
         ar: AsyncResult[dict[str, str | int | float | bool | None]] = AsyncResult(task_id, app=app)
         if ar.state != "PENDING":
+            return False
+
+    for app in (scraper_app, agents_app):
+        try:
+            inspector = app.control.inspect(timeout=2.0)
+            for buckets in (inspector.active(), inspector.reserved(), inspector.scheduled()):
+                if not buckets:
+                    continue
+                for tasks in buckets.values():
+                    for t in tasks or []:
+                        tid = t.get("id") or t.get("request", {}).get("id")  # type: ignore[attr-defined]
+                        if tid == task_id:
+                            return False
+        except Exception:
             return False
 
     return True

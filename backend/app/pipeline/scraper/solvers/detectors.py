@@ -71,14 +71,26 @@ CHECK_BOT_RE: re.Pattern[str] = re.compile(
 MIN_CONTENT_LENGTH = 1000
 
 
-async def detect_bot(page: PageSession) -> re.Match[str] | None:
-    """Check page content for common bot detection patterns.
+_WALL_URL_MARKERS = ("consent.", "/collectConsent", "guce.", "/copyConsent")
 
-    Bot/challenge pages are short — they contain only a warning message
-    and no real content. If the page has substantial markdown (>1000 chars
-    before the match), it's a real page with a <noscript> fallback, not a
-    bot block.
+
+async def detect_bot(page: PageSession) -> str | re.Match[str] | None:
+    """Check the page for bot detection / consent wall signals.
+
+    Returns a truthy marker (URL substring or regex match) if the page is
+    a wall, otherwise None. Two checks:
+
+    1. URL pattern — if we got redirected to a known consent / login /
+       paywall subdomain, treat it as bot detection so the retry state
+       machine escalates to proxy.
+    2. Content pattern — short bot/challenge pages whose markdown matches
+       CHECK_BOT_RE within the first MIN_CONTENT_LENGTH chars.
     """
+    current_url = page.get_url()
+    for m in _WALL_URL_MARKERS:
+        if m in current_url:
+            return m
+
     html = await page.get_content()
     content = md(html)
     match = CHECK_BOT_RE.search(content)
@@ -130,7 +142,7 @@ async def accept_all_cookies(page: PageSession) -> None:
         if ACCEPT_RE.search(txt):
             url = str(await page.evaluate("window.location.href;"))
             with suppress(Exception):  # Click failed (element obscured, gone, etc.) — not critical
-                await page.click(el.css_path, timeout=5000)
-                await asyncio.sleep(1)
+                await page.click(el.css_path, timeout=2000)
+                await asyncio.sleep(3)
                 logger.info("scrape_helpers.cookie_accepted", extra={"url": url})
             break

@@ -182,7 +182,7 @@ class CamoufoxBrowser:
             return None
 
     def memory_mb(self) -> float:
-        """Total RSS of the browser process tree in MB."""
+        """Total RSS of the camoufox process tree in MB."""
         p = self.pid
         return _process_tree_rss_mb(p) if p else 0.0
 
@@ -246,7 +246,7 @@ class CamoufoxBrowser:
                     **ctx_kwargs,
                 )
                 page = await ctx.new_page()
-                page.set_default_timeout(60_000)
+                page.set_default_timeout(30_000)
                 return BrowserPageSession(page, ctx, shared=False)
 
         if use_proxy and self._proxy and self._cached_webrtc_ip:
@@ -259,7 +259,7 @@ class CamoufoxBrowser:
                 **ctx_kwargs,
             )
             page = await ctx.new_page()
-            page.set_default_timeout(60_000)
+            page.set_default_timeout(30_000)
             return BrowserPageSession(page, ctx, shared=False)
 
         if use_proxy and (not self._proxy or not self._cached_webrtc_ip):

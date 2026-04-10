@@ -36,6 +36,8 @@ from app.pipeline.scrape_tasks import BatchScrapeResult, BrowserScrapeResult
 from app.pipeline.search import parse_search_html
 from app.pipeline.tasks import BatchExtractionResult
 from app.pipeline.tools import (
+    broker_queue_depth,
+    count_workers_for_queue,
     enqueue_batch_extraction,
     enqueue_scrape_batch,
     get_task_result,
@@ -166,6 +168,26 @@ def _get_task_priority(execution_id: str) -> int:
         close_sync_session()
 
 
+def _dynamic_grace_sec(
+    *,
+    queue_depth: int,
+    workers: int,
+    base_grace_sec: int,
+    per_task_sec: int,
+) -> int:
+    """Compute a phase-grace that scales with the broker queue depth.
+
+    base_grace covers a single in-flight task taking its worst-case time.
+    The expected drain (every queued task — including tasks from concurrent
+    executions sharing the queue — processed sequentially per worker) is
+    added on top.
+    """
+    if queue_depth <= 0:
+        return base_grace_sec
+    estimated_drain = (queue_depth / workers) * per_task_sec
+    return base_grace_sec + int(estimated_drain)
+
+
 def drain_tasks(
     *,
     step: PhaseProgress,
@@ -173,11 +195,24 @@ def drain_tasks(
     log_prefix: str,
     timeout_sec: int,
     lost_task_grace_sec: int,
+    queue_name: str,
+    per_task_sec: int,
 ) -> list[tuple[str, _RT]]:
     """Drain completed tasks, returning (task_id, result) tuples."""
     timed_out = step.started_at > 0 and (time.time() - step.started_at) > timeout_sec
     elapsed = time.time() - step.started_at if step.started_at > 0 else 0
-    check_lost = elapsed > lost_task_grace_sec
+
+    workers = count_workers_for_queue(queue_name)
+    broker_depth = broker_queue_depth(queue_name) or 0
+    local_pending = len(step.batch_task_ids) - len(step.done)
+    queue_depth = max(broker_depth, local_pending)
+    dynamic_grace = _dynamic_grace_sec(
+        queue_depth=queue_depth,
+        workers=workers,
+        base_grace_sec=lost_task_grace_sec,
+        per_task_sec=per_task_sec,
+    )
+    check_lost = elapsed > dynamic_grace
     results: list[tuple[str, _RT]] = []
 
     for task_id in step.batch_task_ids:
@@ -397,6 +432,8 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             log_prefix="graph.drain_scrapes",
             timeout_sec=DRAIN_TIMEOUT_SEC,
             lost_task_grace_sec=SCRAPE_LOST_TASK_GRACE_SEC,
+            queue_name="scrape",
+            per_task_sec=settings.scrape_task_timeout_sec,
         )
 
         batch_by_task = {task_id: batch for task_id, batch in scrape_batches}
@@ -462,6 +499,8 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             log_prefix="graph.wait_extracts",
             timeout_sec=DRAIN_TIMEOUT_SEC,
             lost_task_grace_sec=EXTRACT_LOST_TASK_GRACE_SEC,
+            queue_name="agent",
+            per_task_sec=settings.agent_task_timeout_sec,
         )
 
         batch_by_task = {task_id: batch for task_id, batch in batch_results}
