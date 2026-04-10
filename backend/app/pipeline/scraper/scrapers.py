@@ -142,7 +142,9 @@ async def _extract_page_content(
             last_err = e
             if "navigating" not in str(e) or attempt >= max_attempts - 1:
                 raise
-            await page.wait_for_load_state("load")
+            # Brief settle window — DON'T wait for the full `load` event,
+            # which can take 10+ seconds and burn bandwidth on ad-heavy sites.
+            await asyncio.sleep(0.5)
     raise last_err
 
 
@@ -205,7 +207,13 @@ async def scrape_md(
 
         await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
         await asyncio.sleep(config.wait_dom_sec)
-        await page.wait_for_load_state("load")
+        # Intentionally NOT waiting for the `load` event here. `load` only fires
+        # after every subresource (ads, beacons, third-party scripts, fonts,
+        # etc.) finishes — on ad-heavy sites that's 5-15 extra seconds during
+        # which the page keeps firing background requests, and the resulting
+        # bandwidth dominates the per-page traffic budget. The article body is
+        # in the DOM after `domcontentloaded` + the small `wait_dom_sec` sleep,
+        # which is all we need for markdown extraction.
 
         url = str(await page.evaluate("window.location.href;"))
         domain = parse_domain(url)
@@ -409,7 +417,7 @@ class ScraperConfig:
     timeout: int = 30
     wait_dom_sec: int = 1
     block_images: bool = True
-    block_styles: bool = False
+    block_styles: bool = True
     browser_state: dict[str, object] | None = None
     cookies: list[SetCookieParam] | None = None
     extra_headers: dict[str, str] | None = None

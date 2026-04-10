@@ -123,14 +123,19 @@ async def detect_press_and_hold(page: PageSession) -> Element | None:
 
 
 async def accept_all_cookies(page: PageSession) -> None:
-    """Find and click cookie consent buttons on the page."""
+    """Find and click cookie consent buttons on the page.
+
+    Called unconditionally on every scrape, so the cost is paid by every page
+    even those without cookie banners. Click timeout is kept short so a missing
+    or already-dismissed banner doesn't waste 5s of background-traffic time.
+    """
     buttons = await page.find_all("button, input, a")
     for el in buttons:
         txt = (el.text or el.attrs.get("value") or "").strip()
         if ACCEPT_RE.search(txt):
             url = str(await page.evaluate("window.location.href;"))
             with suppress(Exception):  # Click failed (element obscured, gone, etc.) — not critical
-                await page.click(el.css_path, timeout=5000)
+                await page.click(el.css_path, timeout=200)
                 await asyncio.sleep(1)
                 logger.info("scrape_helpers.cookie_accepted", extra={"url": url})
             break

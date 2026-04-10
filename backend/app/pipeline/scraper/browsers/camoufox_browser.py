@@ -251,7 +251,7 @@ class CamoufoxBrowser:
                     **ctx_kwargs,
                 )
                 page = await ctx.new_page()
-                page.set_default_timeout(60_000)
+                page.set_default_timeout(30_000)
                 return BrowserPageSession(page, ctx, shared=False)
 
         if use_proxy and self._proxy and self._cached_webrtc_ip:
@@ -264,7 +264,7 @@ class CamoufoxBrowser:
                 **ctx_kwargs,
             )
             page = await ctx.new_page()
-            page.set_default_timeout(60_000)
+            page.set_default_timeout(30_000)
             return BrowserPageSession(page, ctx, shared=False)
 
         if use_proxy and (not self._proxy or not self._cached_webrtc_ip):
