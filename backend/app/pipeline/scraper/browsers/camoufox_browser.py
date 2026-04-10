@@ -33,7 +33,12 @@ from .page_session import BrowserPageSession
 logger = logging.getLogger(__name__)
 
 OS_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
-MAX_MEMORY_MB = 3200
+# Soft-restart trigger for the camoufox process tree only (not the whole pod).
+# Pods carry ~900 MB of non-camoufox baseline (celery worker, Playwright Node
+# IPC, Xvfb), so this must be set with that overhead in mind: keep
+# MAX_MEMORY_MB + ~1000 MB headroom under the cgroup memory limit to avoid
+# OOMs. For a 4 Gi pod cap, ~2800 MB is safe.
+MAX_MEMORY_MB = 2800
 
 
 def _process_tree_rss_mb(pid: int) -> float:
@@ -182,7 +187,7 @@ class CamoufoxBrowser:
             return None
 
     def memory_mb(self) -> float:
-        """Total RSS of the browser process tree in MB."""
+        """Total RSS of the camoufox process tree in MB."""
         p = self.pid
         return _process_tree_rss_mb(p) if p else 0.0
 
