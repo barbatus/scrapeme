@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import re
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic
@@ -65,6 +67,31 @@ def html_to_markdown(html: str) -> str:
     return text.strip()
 
 
+def _gen_session_id() -> str:
+    """Generate a 10-char uppercase hex session ID for sticky proxy sessions."""
+    return secrets.token_hex(5).upper()
+
+
+def _bot_detected_exception(
+    config: ScraperConfig,
+    blocked: object,
+    start_time: float,
+    retry_attempt: int,
+) -> BotDetectedException:
+    duration = round(monotonic() - start_time, 2)
+    return BotDetectedException(
+        config.url,
+        f"Bot detected: {blocked}",
+        ScrapeStats(
+            duration_sec=duration,
+            proxy_used=config.use_proxy,
+            attempts=retry_attempt,
+            proxy_session_id=config.proxy_session_id,
+        ),
+        config=config,
+    )
+
+
 async def _detect_and_solve_bot(
     page: BrowserPageSession,
     *,
@@ -81,17 +108,7 @@ async def _detect_and_solve_bot(
         return []
 
     if attempt >= 1:
-        duration = round(monotonic() - start_time, 2)
-        raise BotDetectedException(
-            config.url,
-            f"Bot detected: {blocked}",
-            ScrapeStats(
-                duration_sec=duration,
-                proxy_used=config.use_proxy,
-                attempts=retry_attempt,
-            ),
-            config=config,
-        )
+        raise _bot_detected_exception(config, blocked, start_time, retry_attempt)
 
     # Wait for challenge elements to render
     await asyncio.sleep(2)
@@ -151,11 +168,27 @@ async def scrape_md(
     if config.solver_settings:
         _apply_solver_settings(config.solver_settings)
 
+    # Auto-generate sticky session ID for proxy attempts that don't have one
+    if config.use_proxy and not config.proxy_session_id:
+        config = dataclasses.replace(config, proxy_session_id=_gen_session_id())
+
     page: BrowserPageSession | None = None
     try:
-        logger.info("scrape.start", extra={"url": config.url, "retry_attempt": retry_attempt})
+        logger.info(
+            "scrape.start",
+            extra={
+                "url": config.url,
+                "retry_attempt": retry_attempt,
+                "use_proxy": config.use_proxy,
+                "proxy_session_id": config.proxy_session_id,
+                "solve_challenges": config.solve_challenges,
+            },
+        )
 
-        page = await browser.async_new_page(use_proxy=config.use_proxy)
+        page = await browser.async_new_page(
+            use_proxy=config.use_proxy,
+            proxy_session_id=config.proxy_session_id,
+        )
         if config.extra_headers:
             await page.page.set_extra_http_headers(config.extra_headers)
         if config.block_images or config.block_styles:
@@ -176,16 +209,23 @@ async def scrape_md(
         url = str(await page.evaluate("window.location.href;"))
         domain = parse_domain(url)
 
-        challenges = await _detect_and_solve_bot(
-            page,
-            url=url,
-            domain=domain,
-            config=config,
-            start_time=start_time,
-            retry_attempt=retry_attempt,
-        )
+        # Bot detection: only invoke solvers when explicitly enabled (final retry).
+        # First attempts skip solvers and just rotate IPs.
+        if config.solve_challenges:
+            challenges = await _detect_and_solve_bot(
+                page,
+                url=url,
+                domain=domain,
+                config=config,
+                start_time=start_time,
+                retry_attempt=retry_attempt,
+            )
+        else:
+            blocked = await detect_bot(page)
+            if blocked:
+                raise _bot_detected_exception(config, blocked, start_time, retry_attempt)
+            challenges = []
 
-        # Handle cookie consent
         await accept_all_cookies(page)
 
         url, domain, html = await _extract_page_content(page)
@@ -218,6 +258,7 @@ async def scrape_md(
                 headless_used=config.use_headless,
                 cdp_used=config.use_cdp,
                 traffic_bytes=traffic_bytes,
+                proxy_session_id=config.proxy_session_id,
                 challenges=challenges,
             ),
             browser_state=browser_state,
@@ -227,36 +268,40 @@ async def scrape_md(
         if page:
             await browser.async_release_page(page)
 
-        if retry_attempt >= config.max_retry:
-            logger.exception(
-                "scrape.error",
-                extra={
-                    "url": config.url,
-                    "retry_attempt": retry_attempt,
-                    "error": str(e),
-                },
-            )
-            raise
-
         is_bot_detected = isinstance(e, BotDetectedException)
         if not is_bot_detected:
             raise
-
-        # Only retry if proxy is actually available to escalate to.
-        # Without working proxy, retrying bot-detected URLs is pointless.
         if not browser.has_proxy:
             raise
 
-        new_config = config.copy_with(
-            use_proxy=True,
-            use_headless=False if config.use_headless else config.use_headless,
-        )
+        # State machine: no_proxy → proxy_no_solve → proxy_with_solve → fail
+        if not config.use_proxy:
+            # Escalate to first proxy attempt with a fresh sticky session, no solvers.
+            new_config = dataclasses.replace(
+                config,
+                use_proxy=True,
+                proxy_session_id=_gen_session_id(),
+                solve_challenges=False,
+            )
+        elif not config.solve_challenges:
+            # Second proxy attempt: rotate session (new IP) and enable solvers.
+            new_config = dataclasses.replace(
+                config,
+                proxy_session_id=_gen_session_id(),
+                solve_challenges=True,
+            )
+        else:
+            # Already tried with solvers — give up.
+            logger.exception("scrape.error", extra={"url": config.url, "error": str(e)})
+            raise
 
         logger.warning(
             "scrape.retry",
             extra={
                 "url": config.url,
                 "retry_attempt": retry_attempt + 1,
+                "next_session": new_config.proxy_session_id,
+                "next_solve": new_config.solve_challenges,
                 "error": str(e),
             },
         )
@@ -341,7 +386,6 @@ class SolverSettings:
 @dataclass
 class ScraperConfig:
     url: str
-    max_retry: int = 5
     use_proxy: bool = False
     use_headless: bool = False
     use_cdp: bool = False
@@ -353,6 +397,8 @@ class ScraperConfig:
     browser_state: dict[str, object] | None = None
     cookies: list[SetCookieParam] | None = None
     extra_headers: dict[str, str] | None = None
+    proxy_session_id: str | None = None
+    solve_challenges: bool = False
     solver_settings: SolverSettings | None = None
     markdown_fn: Callable[[str], str] | None = None
 
@@ -360,7 +406,6 @@ class ScraperConfig:
         self,
         *,
         url: str | None = None,
-        max_retry: int | None = None,
         use_proxy: bool | None = None,
         use_headless: bool | None = None,
         use_cdp: bool | None = None,
@@ -371,7 +416,6 @@ class ScraperConfig:
     ) -> ScraperConfig:
         return ScraperConfig(
             url=url if url is not None else self.url,
-            max_retry=max_retry if max_retry is not None else self.max_retry,
             use_proxy=use_proxy if use_proxy is not None else self.use_proxy,
             use_headless=use_headless if use_headless is not None else self.use_headless,
             use_cdp=use_cdp if use_cdp is not None else self.use_cdp,
@@ -383,6 +427,8 @@ class ScraperConfig:
             browser_state=self.browser_state,
             cookies=self.cookies,
             extra_headers=self.extra_headers,
+            proxy_session_id=self.proxy_session_id,
+            solve_challenges=self.solve_challenges,
             solver_settings=self.solver_settings,
             markdown_fn=self.markdown_fn,
         )

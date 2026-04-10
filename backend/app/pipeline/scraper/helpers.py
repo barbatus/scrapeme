@@ -20,4 +20,5 @@ class ScrapeStats:
     cdp_used: bool = False
     attempts: int = 0
     traffic_bytes: int = 0
+    proxy_session_id: str | None = None
     challenges: list[ChallengeResult] = field(default_factory=list)

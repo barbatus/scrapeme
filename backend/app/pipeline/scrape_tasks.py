@@ -63,7 +63,6 @@ def scrape_pages(
     use_headless: bool = False,
     block_images: bool = True,
     block_styles: bool = False,
-    max_retry: int = 3,
     skip_cdp: bool = False,
     timeout: int | None = None,
     extra_headers: dict[str, str] | None = None,
@@ -84,12 +83,25 @@ def scrape_pages(
         proxy_pwd=settings.proxy_pwd,
     )
 
+    def _clear_session(domain: str) -> None:
+        """Clear the sticky session for a domain after a failed scrape so the next attempt rotates."""
+        ds = domain_states.get(domain)
+        domain_state_service.save(
+            domain,
+            DomainState(
+                proxy_used=ds.proxy_used if ds else False,
+                headless_used=ds.headless_used if ds else True,
+                cdp_used=ds.cdp_used if ds else False,
+                browser_state=ds.browser_state if ds else None,
+                proxy_session_id=None,
+            ),
+        )
+
     def make_config(url: str) -> ScraperConfig:
         ds = domain_states.get(parse_domain(url))
         resolved_proxy = True if use_proxy else (ds.proxy_used if ds else False)
         cfg = ScraperConfig(
             url=url,
-            max_retry=max_retry,
             use_proxy=resolved_proxy,
             use_headless=ds.headless_used if ds else use_headless,
             use_cdp=False,
@@ -98,6 +110,7 @@ def scrape_pages(
             block_styles=block_styles,
             browser_state=ds.browser_state if ds else None,
             extra_headers=extra_headers,
+            proxy_session_id=ds.proxy_session_id if ds else None,
             solver_settings=SolverSettings(
                 capsolver_api_key=settings.capsolver_api_key,
                 captcha_token=settings.captcha_token,
@@ -129,6 +142,7 @@ def scrape_pages(
                 headless_used=result.stats.headless_used,
                 cdp_used=result.stats.cdp_used,
                 browser_state=result.browser_state,
+                proxy_session_id=result.stats.proxy_session_id,
             ),
         )
         browser_result = BrowserScrapeResult(
@@ -141,7 +155,7 @@ def scrape_pages(
             proxy_used=result.stats.proxy_used,
             headless_used=result.stats.headless_used,
             cdp_used=result.stats.cdp_used,
-            attempts=(prior_config.max_retry + 1 if prior_config else 0) + result.stats.attempts,
+            attempts=result.stats.attempts,
             traffic_bytes=result.stats.traffic_bytes,
             challenges=[ChallengeResultItem.model_validate(asdict(c)) for c in result.stats.challenges],
         )
@@ -185,8 +199,10 @@ def scrape_pages(
     for i, (url, r) in enumerate(zip(urls, camoufox_gathered, strict=False)):
         if isinstance(r, BotDetectedException) and not skip_cdp:
             cdp_retries.append((i, r))
+            _clear_session(parse_domain(url))
         elif isinstance(r, BaseException):
             results[i] = BrowserScrapeResult(url=url, error=str(r), batch_duration_sec=batch_duration).model_dump()
+            _clear_session(parse_domain(url))
         else:
             results[i] = save_and_build_result(url, r, batch_duration=batch_duration)
 
@@ -198,7 +214,6 @@ def scrape_pages(
                 url=exc.config.url,
                 error=str(exc),
                 cdp_used=True,
-                attempts=exc.config.max_retry + 1,
                 batch_duration_sec=batch_duration,
             ).model_dump()
     elif cdp_pool:
@@ -211,7 +226,7 @@ def scrape_pages(
                 await asyncio.gather(
                     *[
                         scrape_md(
-                            config=exc.config.copy_with(use_proxy=True, use_cdp=True, max_retry=0),
+                            config=exc.config.copy_with(use_proxy=True, use_cdp=True),
                             browser=cdp_pool,
                             start_time=monotonic(),
                         )
@@ -230,7 +245,6 @@ def scrape_pages(
                     url=exc.config.url,
                     error=str(r),
                     cdp_used=True,
-                    attempts=exc.config.max_retry + 1,
                     batch_duration_sec=round(batch_duration + cdp_batch_duration, 2),
                 ).model_dump()
             else:

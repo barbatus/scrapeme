@@ -24,13 +24,23 @@ async def solve_press_and_hold(page: PageSession, *, domain: str) -> None:
     logger.info(f"solvers.perimeterx_detected domain={domain}")
 
     try:
-        coords = await page.evaluate("""() => {
-            const el = document.querySelector('#px-captcha');
-            if (!el) return null;
-            const rect = el.getBoundingClientRect();
-            return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
-        }""")
+        # Wait for the px-captcha button to actually render inside #px-captcha.
+        coords = None
+        for _ in range(15):
+            coords = await page.evaluate("""() => {
+                const el = document.querySelector('#px-captcha');
+                if (!el || el.children.length === 0) return null;
+                el.scrollIntoView({block: 'center'});
+                const rect = el.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) return null;
+                return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
+            }""")
+            if coords and isinstance(coords, dict):
+                break
+            await asyncio.sleep(1)
+
         if not coords or not isinstance(coords, dict):
+            logger.warning(f"solvers.press_and_hold_button_not_ready domain={domain}")
             return
 
         await page.mouse_hold(float(coords["x"]), float(coords["y"]), duration=12)

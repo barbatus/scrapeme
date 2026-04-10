@@ -265,7 +265,6 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
                 [google_url, bing_url],
                 use_proxy=True,
                 block_images=False,
-                max_retry=2,
                 timeout=20,
                 priority=priority,
             )

@@ -19,6 +19,7 @@ class DomainState(BaseModel):
     headless_used: bool = True
     cdp_used: bool = False
     browser_state: dict[str, Any] | None = None  # Playwright storage_state
+    proxy_session_id: str | None = None  # Sticky proxy session for IP reuse
 
 
 class DomainStateService:

@@ -34,14 +34,35 @@ ACCEPT_RE: re.Pattern[str] = re.compile(
 
 CHECK_BOT_RE: re.Pattern[str] = re.compile(
     (
+        # English
         r"\b(?:access|bot)\b(?:\s+\S+){0,5}\s+\b(?:denied|blocked|detected)\b"
         r"|verification(\s+is\s+|\s+)required"
         r"|are\s+you\s+a\s+robot"
         r"|not\s+a\s+robot"
         r"|unusual\s+traffic"
+        r"|unusual\s+activity"
         r"|just\s+a\s+moment"
         r"|verify\s+you\s+are\s+human"
         r"|pardon\s+our\s+interruption"
+        r"|press\s+(?:and|&)\s+hold"
+        # Spanish
+        r"|tráfico\s+inusual"
+        r"|actividad\s+inusual"
+        r"|pulsar\s+y\s+mantener"
+        r"|eres\s+un\s+robot"
+        # Portuguese
+        r"|tráfego\s+(?:incomum|invulgar)"
+        r"|atividade\s+(?:incomum|invulgar)"
+        # French
+        r"|trafic\s+inhabituel"
+        r"|activité\s+inhabituelle"
+        r"|appuyez\s+et\s+maintenez"
+        # German
+        r"|ungewöhnlich(?:er|en)\s+(?:zugriff|datenverkehr|aktivität)"
+        r"|drücken\s+und\s+halten"
+        # Italian
+        r"|traffico\s+insolito"
+        r"|premi\s+e\s+tieni"
     ),
     re.I | re.DOTALL,
 )
@@ -83,9 +104,20 @@ async def detect_press_and_hold(page: PageSession) -> Element | None:
     px = await page.find_all("#px-captcha")
     if px:
         return px[0]
-    # Check for iframe-based challenge
+    # Check for iframe-based challenge by URL (language-independent)
+    # then fall back to title in known languages.
     for el in await page.find_all("iframe"):
-        if "human verification challenge" in (el.attrs.get("title") or "").casefold():
+        src = el.attrs.get("src", "").lower()
+        if "captcha.px-cdn.net" in src or "/_px/captcha" in src:
+            return el
+        title = (el.attrs.get("title") or "").casefold()
+        if (
+            "human verification challenge" in title  # en
+            or "verificación humana" in title  # es
+            or "verificação humana" in title  # pt
+            or "vérification humaine" in title  # fr
+            or "menschliche überprüfung" in title  # de
+        ):
             return el
     return None
 

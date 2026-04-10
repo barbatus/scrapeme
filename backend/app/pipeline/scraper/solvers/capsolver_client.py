@@ -59,17 +59,3 @@ def solve_hcaptcha(website_url: str, website_key: str) -> dict[str, Any] | None:
             "websiteKey": website_key,
         }
     )
-
-
-def solve_perimeterx(website_url: str, px_app_id: str, proxy: str | None = None) -> dict[str, Any] | None:
-    """Solve a PerimeterX / HUMAN challenge via CapSolver."""
-    task: dict[str, Any] = {
-        "websiteURL": website_url,
-        "AppId": px_app_id,
-    }
-    if proxy:
-        task["type"] = "AntiPerimeterXTask"
-        task["proxy"] = proxy
-    else:
-        task["type"] = "AntiPerimeterXTaskProxyLess"
-    return solve(task)

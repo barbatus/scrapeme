@@ -43,6 +43,9 @@ test:
 test-search:
 	RUN_SEARCH_E2E=1 poetry run pytest tests/test_search_e2e.py -v -s $(ARGS)
 
+test-scrape:
+	RUN_SCRAPE_E2E=1 poetry run pytest tests/test_scrape_api.py -v -s $(ARGS)
+
 test-api:
 	poetry run pytest tests/ -v --ignore=tests/test_browser.py --ignore=tests/test_captcha_e2e.py
 

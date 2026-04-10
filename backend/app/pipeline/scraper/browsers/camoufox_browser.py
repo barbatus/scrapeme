@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import platform
+import signal
 from collections.abc import Sequence
 from contextlib import suppress
 from threading import Event, Lock, Thread
@@ -49,6 +50,13 @@ def _process_tree_rss_mb(pid: int) -> float:
     return total / (1024 * 1024)
 
 
+def _build_sticky_proxy(proxy: Proxy, session_id: str) -> dict[str, str]:
+    """Construct a per-context proxy dict with a sticky session ID (30 min lifetime)."""
+    proxy_dict = dict(proxy.to_playwright())
+    proxy_dict["password"] = f"{proxy_dict['password']}_session-{session_id}_lifetime-30"
+    return proxy_dict
+
+
 class _DaemonEngine(BrowserEngine):
     def __init__(self, browser_type: str = "firefox") -> None:
         assert_browser(browser_type)
@@ -73,7 +81,6 @@ class _DaemonEngine(BrowserEngine):
                     f.cancel()
         with suppress(Exception):
             proc = self.playwright._connection._transport._proc  # type: ignore[attr-defined]
-            import signal
 
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
@@ -139,6 +146,8 @@ class CamoufoxBrowser:
         self._cached_webrtc_ip: str | None = None
         self._cached_timezone: str | None = None
         self.has_proxy: bool = False
+        # session_id -> (webrtc_ip, timezone) cache for sticky proxy sessions
+        self._session_geo: dict[str, tuple[str | None, str | None]] = {}
         if self._proxy:
             try:
                 geo = await _resolve_proxy_geo(self._proxy.to_playwright())
@@ -167,7 +176,29 @@ class CamoufoxBrowser:
         p = self.pid
         return _process_tree_rss_mb(p) if p else 0.0
 
-    async def async_new_page(self, *, use_proxy: bool = False, accept_downloads: bool = False) -> BrowserPageSession:
+    async def _resolve_session_geo(
+        self, proxy: Proxy, session_id: str
+    ) -> tuple[tuple[str | None, str | None], dict[str, str]]:
+        """Resolve and cache (webrtc_ip, timezone) for a sticky proxy session."""
+        proxy_dict = _build_sticky_proxy(proxy, session_id)
+        if session_id in self._session_geo:
+            return self._session_geo[session_id], proxy_dict
+        try:
+            geo = await _resolve_proxy_geo(proxy_dict)
+            result = (geo.get("ip"), geo.get("timezone"))
+        except Exception:
+            logger.warning("camoufox.session_geo_failed session=%s", session_id)
+            result = (None, None)
+        self._session_geo[session_id] = result
+        return result, proxy_dict
+
+    async def async_new_page(
+        self,
+        *,
+        use_proxy: bool = False,
+        accept_downloads: bool = False,
+        proxy_session_id: str | None = None,
+    ) -> BrowserPageSession:
         if self._browser is None:
             raise RuntimeError("Browser not started")
 
@@ -176,6 +207,21 @@ class CamoufoxBrowser:
             "accept_downloads": accept_downloads,
             "extra_http_headers": {"accept-encoding": "identity"},
         }
+
+        if use_proxy and self._proxy and proxy_session_id:
+            (webrtc_ip, timezone), proxy_dict = await self._resolve_session_geo(self._proxy, proxy_session_id)
+            if webrtc_ip:
+                if timezone:
+                    ctx_kwargs["timezone_id"] = timezone
+                ctx = await AsyncNewContext(
+                    self._browser,
+                    proxy=proxy_dict,
+                    webrtc_ip=webrtc_ip,
+                    **ctx_kwargs,
+                )
+                page = await ctx.new_page()
+                page.set_default_timeout(60_000)
+                return BrowserPageSession(page, ctx, shared=False)
 
         if use_proxy and self._proxy and self._cached_webrtc_ip:
             if self._cached_timezone:

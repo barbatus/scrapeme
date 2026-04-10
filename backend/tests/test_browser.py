@@ -38,7 +38,7 @@ class TestBasicScraping:
 
         async def scrape():
             return await scrape_md(
-                config=ScraperConfig(url="https://example.com", max_retry=0),
+                config=ScraperConfig(url="https://example.com"),
                 browser=browser,
             )
 
@@ -61,7 +61,7 @@ class TestBasicScraping:
                 await asyncio.gather(
                     *[
                         scrape_md(
-                            config=ScraperConfig(url=url, max_retry=0),
+                            config=ScraperConfig(url=url),
                             browser=browser,
                         )
                         for url in urls
@@ -93,7 +93,6 @@ class TestBrokenProxy:
             config = ScraperConfig(
                 url="https://www.gurufocus.com/guru/list",
                 use_proxy=True,
-                max_retry=3,
                 block_images=True,
             )
 
@@ -113,7 +112,7 @@ class TestProxyScraping:
 
         async def scrape():
             return await scrape_md(
-                config=ScraperConfig(url="https://httpbin.org/ip", max_retry=0, use_proxy=True),
+                config=ScraperConfig(url="https://httpbin.org/ip", use_proxy=True),
                 browser=browser_with_proxy,
             )
 
@@ -136,7 +135,7 @@ class TestProxyScraping:
                 await asyncio.gather(
                     *[
                         scrape_md(
-                            config=ScraperConfig(url=url, max_retry=0, use_proxy=True),
+                            config=ScraperConfig(url=url, use_proxy=True),
                             browser=browser_with_proxy,
                         )
                         for url in urls

@@ -63,8 +63,12 @@ class CDPBrowserPool:
             self._pool.put_nowait(ctx)
         logger.info("cdp_pool.ready")
 
-    async def async_new_page(self, *, use_proxy: bool = False) -> BrowserPageSession:
-        """Borrow a context from pool and create a page."""
+    async def async_new_page(
+        self,
+        *,
+        use_proxy: bool = False,
+        proxy_session_id: str | None = None,
+    ) -> BrowserPageSession:
         ctx = await self._pool.get()
         page = await ctx.new_page()
         return BrowserPageSession(page, ctx)
