@@ -162,6 +162,7 @@ async def scrape_md(
     retry_attempt: int = 0,
     on_validate: Callable[[str], None] | None = None,
     start_time: float | None = None,
+    last_exception: Exception | None = None,
 ) -> ScrapeResultBrowser:
     start_time = start_time or monotonic()
 
@@ -270,7 +271,21 @@ async def scrape_md(
 
         is_bot_detected = isinstance(e, BotDetectedException)
         if not is_bot_detected:
-            raise
+            # Non-bot error (timeout, navigation, etc.): retry once with the same config.
+            if last_exception is not None and not isinstance(last_exception, BotDetectedException):
+                raise
+            logger.warning(
+                "scrape.retry_non_bot",
+                extra={"url": config.url, "error": str(e)},
+            )
+            return await scrape_md(
+                config=config,
+                browser=browser,
+                retry_attempt=retry_attempt + 1,
+                on_validate=on_validate,
+                start_time=start_time,
+                last_exception=e,
+            )
         if not browser.has_proxy:
             raise
 
@@ -312,6 +327,7 @@ async def scrape_md(
             retry_attempt=retry_attempt + 1,
             on_validate=on_validate,
             start_time=start_time,
+            last_exception=e,
         )
 
 
