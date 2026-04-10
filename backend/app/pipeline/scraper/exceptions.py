@@ -33,3 +33,7 @@ class BotDetectedException(ScraperException):
 class CaptchaSolveException(ScraperException):
     def __init__(self, url: str, reason: str) -> None:
         super().__init__(f"Captcha solve failed on {url}: {reason}")
+
+
+class BrowserClosedError(ScraperException):
+    """Raised when the underlying browser process is dead/disconnected."""

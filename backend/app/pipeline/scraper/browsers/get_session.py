@@ -30,13 +30,17 @@ def get_camoufox(
     """Get or create the camoufox browser singleton."""
     global _camoufox
 
-    if _camoufox is not None:
-        mem = _camoufox.memory_mb()
-        if mem > MAX_MEMORY_MB:
-            logger.warning("camoufox.memory_restart rss=%.0fMB limit=%dMB", mem, MAX_MEMORY_MB)
-            with suppress(Exception):
-                _camoufox.close()
-            _camoufox = None
+    if _camoufox is not None and not _camoufox.check_alive():
+        logger.warning("camoufox.dead_restart: browser disconnected, recreating singleton")
+        with suppress(Exception):
+            _camoufox.close()
+        _camoufox = None
+
+    if _camoufox is not None and _camoufox.memory_mb() > MAX_MEMORY_MB:
+        logger.warning("camoufox.memory_restart rss=%.0fMB limit=%dMB", _camoufox.memory_mb(), MAX_MEMORY_MB)
+        with suppress(Exception):
+            _camoufox.close()
+        _camoufox = None
 
     if _camoufox is not None:
         return _camoufox

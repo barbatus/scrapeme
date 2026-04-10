@@ -27,6 +27,7 @@ from hrequests.browser.engine import BrowserEngine, assert_browser
 from hrequests.browser.proxy import Proxy
 from hrequests.proxies import evomi
 
+from ..exceptions import BrowserClosedError
 from .page_session import BrowserPageSession
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,15 @@ class _DaemonEngine(BrowserEngine):
                 proc.kill()
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(timeout=5)
+
+
+_BROWSER_CLOSED_MARKERS = (
+    "has been closed",
+    "Browser closed",
+    "Browser has been closed",
+    "Connection closed",
+    "Target page, context or browser has been closed",
+)
 
 
 class CamoufoxBrowser:
@@ -192,6 +202,22 @@ class CamoufoxBrowser:
         self._session_geo[session_id] = result
         return result, proxy_dict
 
+    def check_alive(self) -> bool:
+        """Return True if the underlying browser process is still connected."""
+        if self._closed or self._browser is None:
+            return False
+        return self._browser.is_connected()
+
+    async def _new_context(self, browser: Browser, **kwargs: Any) -> BrowserContext:
+        try:
+            return await AsyncNewContext(browser, **kwargs)
+        except Exception as e:
+            msg = str(e)
+            if any(m in msg for m in _BROWSER_CLOSED_MARKERS):
+                self._closed = True
+                raise BrowserClosedError(f"camoufox new_context failed: {msg}") from e
+            raise
+
     async def async_new_page(
         self,
         *,
@@ -213,7 +239,7 @@ class CamoufoxBrowser:
             if webrtc_ip:
                 if timezone:
                     ctx_kwargs["timezone_id"] = timezone
-                ctx = await AsyncNewContext(
+                ctx = await self._new_context(
                     self._browser,
                     proxy=proxy_dict,
                     webrtc_ip=webrtc_ip,
@@ -226,7 +252,7 @@ class CamoufoxBrowser:
         if use_proxy and self._proxy and self._cached_webrtc_ip:
             if self._cached_timezone:
                 ctx_kwargs["timezone_id"] = self._cached_timezone
-            ctx = await AsyncNewContext(
+            ctx = await self._new_context(
                 self._browser,
                 proxy=self._proxy.to_playwright(),
                 webrtc_ip=self._cached_webrtc_ip,
@@ -239,10 +265,7 @@ class CamoufoxBrowser:
         if use_proxy and (not self._proxy or not self._cached_webrtc_ip):
             logger.warning("camoufox.proxy_unavailable: falling back to no-proxy")
 
-        ctx = await AsyncNewContext(
-            self._browser,
-            **ctx_kwargs,
-        )
+        ctx = await self._new_context(self._browser, **ctx_kwargs)
         page = await ctx.new_page()
         page.set_default_timeout(60_000)
         return BrowserPageSession(page, ctx, shared=False)
