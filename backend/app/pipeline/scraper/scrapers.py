@@ -193,10 +193,11 @@ async def scrape_md(
         )
         if config.extra_headers:
             await page.page.set_extra_http_headers(config.extra_headers)
-        if config.block_images or config.block_styles:
+        if config.block_images or config.block_styles or config.block_media:
             await page.install_resource_blocking(
                 block_images=config.block_images,
                 block_styles=config.block_styles,
+                block_media=config.block_media,
             )
         try:
             cookies_to_inject = config.cookies if config.cookies is not None else CONSENT_COOKIES
@@ -417,10 +418,11 @@ class ScraperConfig:
     use_headless: bool = False
     use_cdp: bool = False
     skip_cdp: bool = False
-    timeout: int = 30
+    timeout: int = 60
     wait_dom_sec: int = 1
     block_images: bool = True
     block_styles: bool = True
+    block_media: bool = True
     min_markdown_length: int = 100
     browser_state: dict[str, object] | None = None
     cookies: list[SetCookieParam] | None = None
@@ -441,6 +443,7 @@ class ScraperConfig:
         timeout: int | None = None,
         block_images: bool | None = None,
         block_styles: bool | None = None,
+        block_media: bool | None = None,
     ) -> ScraperConfig:
         return ScraperConfig(
             url=url if url is not None else self.url,
@@ -452,6 +455,7 @@ class ScraperConfig:
             wait_dom_sec=8 if (use_cdp if use_cdp is not None else self.use_cdp) else self.wait_dom_sec,
             block_images=block_images if block_images is not None else self.block_images,
             block_styles=block_styles if block_styles is not None else self.block_styles,
+            block_media=block_media if block_media is not None else self.block_media,
             min_markdown_length=self.min_markdown_length,
             browser_state=self.browser_state,
             cookies=self.cookies,

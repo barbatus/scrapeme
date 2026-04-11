@@ -101,6 +101,7 @@ async def scrape(request: ScrapeRequest) -> ScrapeResponse:
         use_proxy=request.use_proxy,
         block_images=request.block_images,
         block_styles=request.block_styles,
+        block_media=request.block_media,
         use_cache=request.use_cache,
         html=request.html,
         search=request.search,

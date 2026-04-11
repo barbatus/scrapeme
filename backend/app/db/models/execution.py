@@ -23,6 +23,7 @@ class ExecutionRequest(BaseModel):
     use_proxy: bool = False
     block_images: bool = True
     block_styles: bool = False
+    block_media: bool = True
     use_cache: bool = False
     html: bool = False
     search: str | None = None

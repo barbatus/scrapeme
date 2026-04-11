@@ -37,11 +37,9 @@ from app.pipeline.search import parse_search_html
 from app.pipeline.tasks import BatchExtractionResult
 from app.pipeline.tools import (
     broker_queue_depth,
-    count_workers_for_queue,
     enqueue_batch_extraction,
     enqueue_scrape_batch,
     get_task_result,
-    is_task_lost,
     is_task_ready,
 )
 from app.pipeline.usage import AIUsageStats
@@ -51,12 +49,13 @@ from app.settings import settings
 logger = logging.getLogger(__name__)
 
 
-DRAIN_TIMEOUT_SEC: int = 3600  # 1h
-# Grace periods before declaring a PENDING task as lost.
-# Must exceed the respective visibility_timeout so RabbitMQ has time to redeliver.
-SCRAPE_LOST_TASK_GRACE_SEC: int = settings.scrape_task_timeout_sec + 60
-EXTRACT_LOST_TASK_GRACE_SEC: int = settings.agent_task_timeout_sec + 60
+DRAIN_TIMEOUT_SEC: int = 3600  # 1h hard ceiling
 TOTAL_PHASES: int = 3
+
+SCRAPE_WORKERS: int = 4
+AGENT_WORKERS: int = 50
+SCRAPE_BASE_GRACE_SEC: int = settings.scrape_task_timeout_sec + 60
+EXTRACT_BASE_GRACE_SEC: int = settings.agent_task_timeout_sec + 60
 
 _RT = TypeVar("_RT", bound=BaseModel)
 
@@ -92,6 +91,10 @@ class PhaseProgress(BaseModel):
     cached_task_ids: set[str] = Field(default_factory=set)
     done: set[BatchStatus] = Field(default_factory=set)
     started_at: float = 0.0
+    # Drain timeout (sec) computed once at dispatch from broker depth +
+    # this exec's batch count. Frozen so it doesn't shrink as the queue
+    # drains and prematurely fail in-flight tasks.
+    grace_sec: int = 0
     elapsed_mins: float | None = None
 
     @property
@@ -112,6 +115,7 @@ class ScrapeState(BaseModel):
     use_proxy: bool = False
     block_images: bool = True
     block_styles: bool = False
+    block_media: bool = True
     use_cache: bool = False
     html: bool = False
     search: str | None = None
@@ -176,20 +180,17 @@ def _get_task_priority(execution_id: str) -> int:
         close_sync_session()
 
 
-def _dynamic_grace_sec(
+def _compute_grace_sec(
     *,
-    queue_depth: int,
+    queue_name: str,
+    batch_count: int,
     workers: int,
     base_grace_sec: int,
     per_task_sec: int,
 ) -> int:
-    """Compute a phase-grace that scales with the broker queue depth.
-
-    base_grace covers a single in-flight task taking its worst-case time.
-    The expected drain (every queued task — including tasks from concurrent
-    executions sharing the queue — processed sequentially per worker) is
-    added on top.
-    """
+    """Compute the drain grace ONCE at dispatch time."""
+    broker_depth = broker_queue_depth(queue_name) or 0
+    queue_depth = max(broker_depth, batch_count)
     if queue_depth <= 0:
         return base_grace_sec
     estimated_drain = (queue_depth / workers) * per_task_sec
@@ -201,26 +202,15 @@ def drain_tasks(
     step: PhaseProgress,
     result_type: type[_RT],
     log_prefix: str,
-    timeout_sec: int,
-    lost_task_grace_sec: int,
-    queue_name: str,
-    per_task_sec: int,
 ) -> list[tuple[str, _RT]]:
-    """Drain completed tasks, returning (task_id, result) tuples."""
-    timed_out = step.started_at > 0 and (time.time() - step.started_at) > timeout_sec
-    elapsed = time.time() - step.started_at if step.started_at > 0 else 0
+    """Drain completed tasks, returning (task_id, result) tuples.
 
-    workers = count_workers_for_queue(queue_name)
-    broker_depth = broker_queue_depth(queue_name) or 0
-    local_pending = len(step.batch_task_ids) - len(step.done)
-    queue_depth = max(broker_depth, local_pending)
-    dynamic_grace = _dynamic_grace_sec(
-        queue_depth=queue_depth,
-        workers=workers,
-        base_grace_sec=lost_task_grace_sec,
-        per_task_sec=per_task_sec,
-    )
-    check_lost = elapsed > dynamic_grace
+    Pending tasks are marked failed once elapsed time exceeds ``step.grace_sec``
+    (frozen at dispatch time) — capped by ``DRAIN_TIMEOUT_SEC``.
+    """
+    elapsed = time.time() - step.started_at if step.started_at > 0 else 0
+    grace = min(step.grace_sec or DRAIN_TIMEOUT_SEC, DRAIN_TIMEOUT_SEC)
+    timed_out = step.started_at > 0 and elapsed > grace
     results: list[tuple[str, _RT]] = []
 
     for task_id in step.batch_task_ids:
@@ -236,18 +226,11 @@ def drain_tasks(
                 logger.error(f"{log_prefix}.task_failed", extra={"task_id": task_id, "error": str(e)})
                 step.done.add(BatchStatus(status="failed", task_id=task_id, urls=urls, error_message=str(e)))
         elif timed_out:
-            logger.warning(f"{log_prefix}.timeout", extra={"task_id": task_id})
-            step.done.add(BatchStatus(status="failed", task_id=task_id, urls=urls, error_message="Drain timeout"))
-        elif check_lost and is_task_lost(task_id):
-            logger.warning(f"{log_prefix}.task_lost", extra={"task_id": task_id, "elapsed_sec": elapsed})
-            step.done.add(
-                BatchStatus(
-                    status="failed",
-                    task_id=task_id,
-                    urls=urls,
-                    error_message="Task lost",
-                )
+            logger.warning(
+                f"{log_prefix}.timeout",
+                extra={"task_id": task_id, "elapsed_sec": elapsed, "grace_sec": grace},
             )
+            step.done.add(BatchStatus(status="failed", task_id=task_id, urls=urls, error_message="Drain timeout"))
 
     return results
 
@@ -403,17 +386,29 @@ class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):
                 use_proxy=state.use_proxy,
                 block_images=state.block_images,
                 block_styles=state.block_styles,
+                block_media=state.block_media,
                 priority=priority,
             )
             state.scrapes.batch_task_ids.add(task_id)
             state.scrapes.task_urls[task_id] = batch_urls
 
         state.scrapes.started_at = time.time()
+        state.scrapes.grace_sec = _compute_grace_sec(
+            queue_name="scrape",
+            batch_count=len(state.scrapes.batch_task_ids),
+            workers=SCRAPE_WORKERS,
+            base_grace_sec=SCRAPE_BASE_GRACE_SEC,
+            per_task_sec=settings.scrape_task_timeout_sec,
+        )
         state.current_node_progress = 100
         state.update_progress(0)
         logger.info(
             "graph.dispatch_scrape.dispatched",
-            extra={"batches": len(state.scrapes.batch_task_ids), "urls": len(urls_to_scrape)},
+            extra={
+                "batches": len(state.scrapes.batch_task_ids),
+                "urls": len(urls_to_scrape),
+                "grace_sec": state.scrapes.grace_sec,
+            },
         )
 
         return DrainScrapeAndDispatchExtract()
@@ -438,10 +433,6 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             step=state.scrapes,
             result_type=BatchScrapeResult,
             log_prefix="graph.drain_scrapes",
-            timeout_sec=DRAIN_TIMEOUT_SEC,
-            lost_task_grace_sec=SCRAPE_LOST_TASK_GRACE_SEC,
-            queue_name="scrape",
-            per_task_sec=settings.scrape_task_timeout_sec,
         )
 
         batch_by_task = {task_id: batch for task_id, batch in scrape_batches}
@@ -489,9 +480,20 @@ class DrainScrapeAndDispatchExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             state.extracts.task_urls[task_id] = extraction_batch.urls
 
         state.extracts.started_at = time.time()
+        state.extracts.grace_sec = _compute_grace_sec(
+            queue_name="agent",
+            batch_count=len(state.extracts.batch_task_ids),
+            workers=AGENT_WORKERS,
+            base_grace_sec=EXTRACT_BASE_GRACE_SEC,
+            per_task_sec=settings.agent_task_timeout_sec,
+        )
         logger.info(
             "graph.dispatch_extract.batched",
-            extra={"batches": len(batches), "total_urls": len(state.scraped_content)},
+            extra={
+                "batches": len(batches),
+                "total_urls": len(state.scraped_content),
+                "grace_sec": state.extracts.grace_sec,
+            },
         )
 
         return WaitExtract()
@@ -505,10 +507,6 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
             step=state.extracts,
             result_type=BatchExtractionResult,
             log_prefix="graph.wait_extracts",
-            timeout_sec=DRAIN_TIMEOUT_SEC,
-            lost_task_grace_sec=EXTRACT_LOST_TASK_GRACE_SEC,
-            queue_name="agent",
-            per_task_sec=settings.agent_task_timeout_sec,
         )
 
         batch_by_task = {task_id: batch for task_id, batch in batch_results}
@@ -543,7 +541,11 @@ class WaitExtract(BaseNode[ScrapeState, None, ScrapeOutput]):
         return WaitExtract()
 
 
-def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
+def _build_scrape_item(
+    url: str,
+    state: ScrapeState,
+    content_by_url: dict[str, str],
+) -> ScrapeResponseItem:
     scrape_data = state.scrape_results_by_url.get(url)
     extraction = state.extraction_results_by_url.get(url)
     stats = (
@@ -568,7 +570,7 @@ def _build_scrape_item(url: str, state: ScrapeState) -> ScrapeResponseItem:
     )
     return ScrapeResponseItem(
         url=url,
-        markdown=state.scraped_content.get(url),
+        markdown=content_by_url.get(url),
         extraction=extraction.data if extraction else None,
         error=(scrape_data.error if scrape_data else None) or (extraction.error if extraction else None),
         stats=stats,
@@ -579,11 +581,13 @@ def _build_output(state: ScrapeState) -> ScrapeOutput:
     """Build final output from accumulated state."""
     found_url_set = set(state.found_urls)
 
+    content_by_url = state.scraped_content
+
     # Search results — URLs discovered by search engine
-    search_results = [_build_scrape_item(u, state) for u in state.found_urls] or None
+    search_results = [_build_scrape_item(u, state, content_by_url) for u in state.found_urls] or None
 
     # Scrapes — directly passed URLs
-    scrapes = [_build_scrape_item(u, state) for u in state.urls if u not in found_url_set]
+    scrapes = [_build_scrape_item(u, state, content_by_url) for u in state.urls if u not in found_url_set]
 
     winning = next((s for s in state.search_attempts if s.engine == state.search_engine_used), None)
     return ScrapeOutput(

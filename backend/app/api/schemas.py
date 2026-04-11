@@ -22,6 +22,7 @@ class ScrapeRequest(BaseModel):
     use_proxy: bool = Field(False, description="Use proxy for scraping")
     block_images: bool = Field(True, description="Block image loading in browser")
     block_styles: bool = Field(False, description="Block CSS and font loading in browser")
+    block_media: bool = Field(True, description="Block media (video/audio) loading in browser")
     use_cache: bool = Field(True, description="Use cached scrape results for URLs")
     html: bool = Field(False, description="Use raw HTML (instead of markdown) for extraction")
     is_async: bool = Field(False, alias="async", description="Return immediately with execution ID")

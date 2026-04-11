@@ -31,6 +31,7 @@ def enqueue_scrape(
     use_headless: bool = True,
     block_images: bool = True,
     block_styles: bool = False,
+    block_media: bool = True,
     skip_cdp: bool = False,
     priority: int = 50,
 ) -> str:
@@ -45,6 +46,7 @@ def enqueue_scrape(
             "use_headless": use_headless,
             "block_images": block_images,
             "block_styles": block_styles,
+            "block_media": block_media,
             "skip_cdp": skip_cdp,
         },
         task_id=task_id,
@@ -61,6 +63,7 @@ def enqueue_scrape_batch(
     use_headless: bool = False,
     block_images: bool = True,
     block_styles: bool = False,
+    block_media: bool = True,
     skip_cdp: bool = False,
     timeout: int | None = None,
     extra_headers: dict[str, str] | None = None,
@@ -76,6 +79,7 @@ def enqueue_scrape_batch(
         "use_headless": use_headless,
         "block_images": block_images,
         "block_styles": block_styles,
+        "block_media": block_media,
         "skip_cdp": skip_cdp,
         "enqueued_at": time.time(),
     }

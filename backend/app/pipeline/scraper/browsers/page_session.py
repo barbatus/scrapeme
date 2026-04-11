@@ -130,6 +130,7 @@ class BrowserPageSession:
         *,
         block_images: bool = False,
         block_styles: bool = False,
+        block_media: bool = False,
         block_scripts: bool = False,
     ) -> None:
         """Block selected resource types via page-level route interception."""
@@ -139,6 +140,8 @@ class BrowserPageSession:
         if block_styles:
             blocked.add("font")
             blocked.add("stylesheet")
+        if block_media:
+            blocked.add("media")
         if not blocked and not block_scripts:
             return
 
