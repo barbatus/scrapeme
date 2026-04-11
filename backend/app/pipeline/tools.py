@@ -9,6 +9,7 @@ import uuid
 from typing import TypeVar, overload
 
 from celery.result import AsyncResult
+from kombu import Queue
 from pydantic import BaseModel
 
 from app.pipeline.agents.extractor import ExtractionBatch
@@ -169,7 +170,6 @@ def count_workers_for_queue(queue_name: str) -> int:
 
 def broker_queue_depth(queue_name: str) -> int | None:
     """Return total messages currently in the broker queue, or None on error."""
-    from kombu import Queue
 
     from app.pipeline.worker import agents_app, scraper_app
 
@@ -179,7 +179,9 @@ def broker_queue_depth(queue_name: str) -> int | None:
                 ch = conn.default_channel
                 q = Queue(queue_name, channel=ch)
                 ok = q.queue_declare(passive=True)
-                return int(ok.message_count)
+                count = getattr(ok, "message_count", None)
+                if count is not None:
+                    return int(count)
         except Exception:  # noqa S112
             continue
     return None

@@ -253,8 +253,8 @@ module "admin_worker" {
   image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
   cpu_request       = "250m"
   cpu_limit         = "500m"
-  memory_request    = "512Mi"
-  memory_limit       = "1Gi"
+  memory_request    = "1Gi"
+  memory_limit      = "4Gi"
   node_selector      = var.node_selector
   install_monitoring = var.install_monitoring
 }
@@ -297,7 +297,7 @@ module "scrape_worker" {
   cpu_request        = "2"
   cpu_limit          = "3"
   memory_request     = "2Gi"
-  memory_limit       = "3584Mi"
+  memory_limit       = "4Gi"
   node_selector      = var.scraper_node_selector
   install_monitoring = var.install_monitoring
 }

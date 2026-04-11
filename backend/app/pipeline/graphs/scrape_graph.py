@@ -134,9 +134,17 @@ class ScrapeState(BaseModel):
 
     @property
     def scraped_content(self) -> dict[str, str]:
-        if self.html:
-            return {url: r.html for url, r in self.scrape_results_by_url.items() if r.html}
-        return {url: r.markdown for url, r in self.scrape_results_by_url.items() if r.markdown}
+        out: dict[str, str] = {}
+        for url, r in self.scrape_results_by_url.items():
+            content = r.html if self.html else r.markdown
+            if not content:
+                cached_json = get_cached_scrape(url)
+                if cached_json:
+                    cached = BrowserScrapeResult.model_validate_json(cached_json)
+                    content = cached.html if self.html else cached.markdown
+            if content:
+                out[url] = content
+        return out
 
     ai_usage: AIUsageStats = Field(default_factory=AIUsageStats)
 

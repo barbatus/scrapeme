@@ -168,7 +168,7 @@ def scrape_pages(
         )
         if result.markdown:
             set_cached_scrape(url, browser_result.model_dump_json())
-        return browser_result.model_dump()
+        return browser_result.model_dump(exclude={"markdown", "html"})
 
     # Phase 1: scrape all URLs in parallel via browser pool
     batch_start = monotonic()

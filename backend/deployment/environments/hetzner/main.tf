@@ -250,7 +250,7 @@ module "staging" {
 
   node_selector         = { "role" = "scrapeme-workload" }
   scraper_node_selector = { "role" = "scraper" }
-  scrape_min_replicas   = 2
+  scrape_min_replicas   = 0
   postgres_host_path    = "/mnt/staging-postgres"
 
   depends_on = [null_resource.k3s_agent, null_resource.mount_staging_postgres_volume]
