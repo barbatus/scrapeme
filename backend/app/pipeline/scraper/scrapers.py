@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from playwright.async_api import StorageState
 from .browsers.page_session import BrowserPageSession
 from .consent_cookies import CONSENT_COOKIES
-from .exceptions import BotDetectedException
+from .exceptions import BotDetectedException, ScraperException
 from .helpers import ScrapeStats
 from .solvers import (
     ChallengeResult,
@@ -49,7 +49,8 @@ class ScrapeResult:
 
 @dataclass
 class ScrapeResultBrowser:
-    url: str
+    url: str  # post-redirect URL
+    original_url: str
     markdown: str
     html: str
     stats: ScrapeStats
@@ -142,8 +143,6 @@ async def _extract_page_content(
             last_err = e
             if "navigating" not in str(e) or attempt >= max_attempts - 1:
                 raise
-            # Brief settle window — DON'T wait for the full `load` event,
-            # which can take 10+ seconds and burn bandwidth on ad-heavy sites.
             await asyncio.sleep(0.5)
     raise last_err
 
@@ -206,14 +205,9 @@ async def scrape_md(
             logger.debug("scrape.consent_cookies_skipped", extra={"url": config.url})
 
         await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
+        if page.status_code is not None and page.status_code >= 400:
+            raise ScraperException(f"HTTP {page.status_code} on {config.url}")
         await asyncio.sleep(config.wait_dom_sec)
-        # Intentionally NOT waiting for the `load` event here. `load` only fires
-        # after every subresource (ads, beacons, third-party scripts, fonts,
-        # etc.) finishes — on ad-heavy sites that's 5-15 extra seconds during
-        # which the page keeps firing background requests, and the resulting
-        # bandwidth dominates the per-page traffic budget. The article body is
-        # in the DOM after `domcontentloaded` + the small `wait_dom_sec` sleep,
-        # which is all we need for markdown extraction.
 
         url = str(await page.evaluate("window.location.href;"))
         domain = parse_domain(url)
@@ -241,6 +235,14 @@ async def scrape_md(
         convert = config.markdown_fn or html_to_markdown
         markdown = convert(html)
 
+        if len(markdown) < config.min_markdown_length:
+            raise _bot_detected_exception(
+                config,
+                f"short markdown ({len(markdown)} chars)",
+                start_time,
+                retry_attempt,
+            )
+
         duration = round(monotonic() - start_time, 2)
 
         if on_validate:
@@ -258,6 +260,7 @@ async def scrape_md(
 
         return ScrapeResultBrowser(
             url=url,
+            original_url=config.url,
             markdown=markdown,
             html=html,
             stats=ScrapeStats(
@@ -418,6 +421,7 @@ class ScraperConfig:
     wait_dom_sec: int = 1
     block_images: bool = True
     block_styles: bool = True
+    min_markdown_length: int = 100
     browser_state: dict[str, object] | None = None
     cookies: list[SetCookieParam] | None = None
     extra_headers: dict[str, str] | None = None
@@ -448,6 +452,7 @@ class ScraperConfig:
             wait_dom_sec=8 if (use_cdp if use_cdp is not None else self.use_cdp) else self.wait_dom_sec,
             block_images=block_images if block_images is not None else self.block_images,
             block_styles=block_styles if block_styles is not None else self.block_styles,
+            min_markdown_length=self.min_markdown_length,
             browser_state=self.browser_state,
             cookies=self.cookies,
             extra_headers=self.extra_headers,
