@@ -207,6 +207,10 @@ async def scrape_md(
 
         await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
         if page.status_code is not None and page.status_code >= 400:
+            # 403 is almost always a bot/geo block — escalate to proxy retry.
+            # Other 4xx/5xx are genuine errors (404, 500, etc.).
+            if page.status_code == 403:
+                raise _bot_detected_exception(config, f"HTTP 403 on {config.url}", start_time, retry_attempt)
             raise ScraperException(f"HTTP {page.status_code} on {config.url}")
         await asyncio.sleep(config.wait_dom_sec)
 

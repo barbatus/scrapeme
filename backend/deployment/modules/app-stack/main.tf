@@ -251,8 +251,8 @@ module "admin_worker" {
   beat_enabled      = true
   config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
   image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
-  cpu_request       = "250m"
-  cpu_limit         = "500m"
+  cpu_request       = "1"
+  cpu_limit         = "2"
   memory_request    = "1Gi"
   memory_limit      = "4Gi"
   node_selector      = var.node_selector
@@ -272,8 +272,8 @@ module "agents_worker" {
   beat_enabled       = false
   config_map_name    = kubernetes_config_map.pipeline_config.metadata[0].name
   image_pull_secret  = kubernetes_secret.ghcr.metadata[0].name
-  cpu_request        = "500m"
-  cpu_limit          = "1"
+  cpu_request        = "1"
+  cpu_limit          = "2"
   memory_request     = "1Gi"
   memory_limit       = "3.5Gi"
   node_selector      = var.node_selector
@@ -297,7 +297,7 @@ module "scrape_worker" {
   cpu_request        = "2"
   cpu_limit          = "3"
   memory_request     = "2Gi"
-  memory_limit       = "4Gi"
+  memory_limit       = "4.2Gi"
   node_selector      = var.scraper_node_selector
   install_monitoring = var.install_monitoring
 }

@@ -191,31 +191,16 @@ def broker_queue_depth(queue_name: str) -> int | None:
     return None
 
 
-def is_task_lost(task_id: str) -> bool:
-    """Check if a task is truly lost — PENDING and not currently being held by any worker.
-
-    "PENDING" is the default response when the result backend has no record of a task, which includes both
-    "genuinely lost" and "currently executing / reserved / scheduled by some worker".
-    """
+def is_task_lost(task_id: str, queue: str) -> bool:
+    """Check if a task is truly lost — PENDING with an empty broker queue."""
     from app.pipeline.worker import agents_app, scraper_app
 
+    # 1. Result backend says it's not PENDING? Not lost.
     for app in (scraper_app, agents_app):
         ar: AsyncResult[dict[str, str | int | float | bool | None]] = AsyncResult(task_id, app=app)
         if ar.state != "PENDING":
             return False
 
-    for app in (scraper_app, agents_app):
-        try:
-            inspector = app.control.inspect(timeout=2.0)
-            for buckets in (inspector.active(), inspector.reserved(), inspector.scheduled()):
-                if not buckets:
-                    continue
-                for tasks in buckets.values():
-                    for t in tasks or []:
-                        tid = t.get("id") or t.get("request", {}).get("id")  # type: ignore[attr-defined]
-                        if tid == task_id:
-                            return False
-        except Exception:
-            return False
-
-    return True
+    # 2. Queue still has messages? Task might be waiting — not lost yet.
+    depth = broker_queue_depth(queue)
+    return not (depth is not None and depth > 0)
