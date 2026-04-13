@@ -21,6 +21,9 @@ setup(
         "scrapeme_scraper.browsers": "backend/app/pipeline/scraper/browsers",
         "scrapeme_scraper.solvers": "backend/app/pipeline/scraper/solvers",
     },
+    package_data={
+        "scrapeme_scraper": ["py.typed"],
+    },
     install_requires=[
         "playwright",
         "psutil",
