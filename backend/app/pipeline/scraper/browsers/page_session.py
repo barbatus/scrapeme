@@ -5,6 +5,7 @@ import secrets
 from collections.abc import Sequence
 from contextlib import suppress
 from typing import TYPE_CHECKING, Literal
+from urllib.parse import urlparse
 
 import hrequests
 from hrequests.exceptions import JavascriptException
@@ -145,16 +146,29 @@ class BrowserPageSession:
         if not blocked and not block_scripts:
             return
 
+        first_party_domain: list[str] = []  # mutable container for closure
+
+        def is_allowed(req_host: str) -> bool:
+            if any(req_host == h or req_host.endswith(f".{h}") for h in ALLOWED_SCRIPT_HOSTS):
+                return True
+            if first_party_domain:
+                fp = first_party_domain[0]
+                return req_host == fp or req_host.endswith(f".{fp}")
+            return False
+
         async def handler(route: Route) -> None:
             rtype = route.request.resource_type
+            # Capture the page domain from the first document request
+            if rtype == "document" and not first_party_domain:
+                host = urlparse(route.request.url).hostname or ""
+                parts = host.rsplit(".", 2)
+                first_party_domain.append(".".join(parts[-2:]) if len(parts) >= 2 else host)
             if rtype in blocked:
                 await route.abort()
                 return
             if block_scripts and rtype == "script":
-                from urllib.parse import urlparse
-
                 req_host = urlparse(route.request.url).hostname or ""
-                if not any(req_host == h or req_host.endswith(f".{h}") for h in ALLOWED_SCRIPT_HOSTS):
+                if not is_allowed(req_host):
                     await route.abort()
                     return
             await route.continue_()

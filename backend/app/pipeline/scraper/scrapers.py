@@ -193,11 +193,12 @@ async def scrape_md(
         )
         if config.extra_headers:
             await page.page.set_extra_http_headers(config.extra_headers)
-        if config.block_images or config.block_styles or config.block_media:
+        if config.block_images or config.block_styles or config.block_media or config.block_scripts:
             await page.install_resource_blocking(
                 block_images=config.block_images,
                 block_styles=config.block_styles,
                 block_media=config.block_media,
+                block_scripts=config.block_scripts,
             )
         try:
             cookies_to_inject = config.cookies if config.cookies is not None else CONSENT_COOKIES
@@ -213,6 +214,8 @@ async def scrape_md(
                 raise _bot_detected_exception(config, f"HTTP 403 on {config.url}", start_time, retry_attempt)
             raise ScraperException(f"HTTP {page.status_code} on {config.url}")
         await asyncio.sleep(config.wait_dom_sec)
+
+        await accept_all_cookies(page)
 
         url = str(await page.evaluate("window.location.href;"))
         domain = parse_domain(url)
@@ -233,8 +236,6 @@ async def scrape_md(
             if blocked:
                 raise _bot_detected_exception(config, blocked, start_time, retry_attempt)
             challenges = []
-
-        await accept_all_cookies(page)
 
         url, domain, html = await _extract_page_content(page)
         convert = config.markdown_fn or html_to_markdown
@@ -316,10 +317,12 @@ async def scrape_md(
             )
         elif not config.solve_challenges:
             # Second proxy attempt: rotate session (new IP) and enable solvers.
+            # Disable script blocking — captcha solvers need JS from their domains.
             new_config = dataclasses.replace(
                 config,
                 proxy_session_id=_gen_session_id(),
                 solve_challenges=True,
+                block_scripts=False,
             )
         else:
             # Already tried with solvers — give up.
@@ -427,6 +430,7 @@ class ScraperConfig:
     block_images: bool = True
     block_styles: bool = True
     block_media: bool = True
+    block_scripts: bool = False
     min_markdown_length: int = 100
     browser_state: dict[str, object] | None = None
     cookies: list[SetCookieParam] | None = None
