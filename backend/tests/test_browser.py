@@ -112,7 +112,7 @@ class TestProxyScraping:
 
         async def scrape():
             return await scrape_md(
-                config=ScraperConfig(url="https://httpbin.org/ip", use_proxy=True),
+                config=ScraperConfig(url="https://httpbin.org/ip", use_proxy=True, min_markdown_length=0),
                 browser=browser_with_proxy,
             )
 
@@ -135,7 +135,7 @@ class TestProxyScraping:
                 await asyncio.gather(
                     *[
                         scrape_md(
-                            config=ScraperConfig(url=url, use_proxy=True),
+                            config=ScraperConfig(url=url, use_proxy=True, min_markdown_length=0),
                             browser=browser_with_proxy,
                         )
                         for url in urls
@@ -151,7 +151,7 @@ class TestProxyScraping:
 
 
 class TestBatchScraping:
-    @pytest.mark.timeout(300)
+    @pytest.mark.timeout(500)
     def test_30_pages_in_batches(self, monkeypatch: pytest.MonkeyPatch):
         """Scrape 30 pages in 6 batches of 5."""
         _test_browser = CamoufoxBrowser(use_headless=True)

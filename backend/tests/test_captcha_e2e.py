@@ -14,8 +14,8 @@ def _scrape_one(url: str, *, use_proxy: bool = False, min_md: int = 50) -> dict[
     r = scrape_pages(
         urls=[url],
         use_proxy=use_proxy,
-        
         skip_cdp=True,
+        strip_content=False,
     )
     assert r["results"], f"No results for {url}"
     result: dict[str, Any] = r["results"][0]
@@ -35,7 +35,6 @@ class TestFConcurrent:
         r = scrape_pages(
             urls=urls,
             use_proxy=False,
-            
             skip_cdp=True,
         )
         results = r["results"]
@@ -55,7 +54,6 @@ class TestFConcurrent:
             r = scrape_pages(
                 urls=urls,
                 use_proxy=False,
-                
                 skip_cdp=True,
             )
             for x in r["results"]:

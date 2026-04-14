@@ -71,6 +71,7 @@ def scrape_pages(
     timeout: int | None = None,
     extra_headers: dict[str, str] | None = None,
     enqueued_at: float | None = None,
+    strip_content: bool = True,
 ) -> dict[str, list[dict[str, Any]]]:
     # Record queue wait time: from enqueue timestamp to worker pickup
     if enqueued_at is not None:
@@ -170,7 +171,9 @@ def scrape_pages(
         )
         if result.markdown:
             set_cached_scrape(url, browser_result.model_dump_json())
-        return browser_result.model_dump(exclude={"markdown", "html"})
+        if strip_content:
+            return browser_result.model_dump(exclude={"markdown", "html"})
+        return browser_result.model_dump()
 
     # Phase 1: scrape all URLs in parallel via browser pool
     batch_start = monotonic()
