@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 import psutil
 from browserforge.fingerprints import Screen
-from camoufox.async_api import _resolve_proxy_geo
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -153,25 +152,39 @@ class CamoufoxBrowser:
             geoip=False,
             **self._launch_options,
         )
-        self._cached_webrtc_ip: str | None = None
-        self._cached_timezone: str | None = None
-        self.has_proxy: bool = False
-        # session_id -> (webrtc_ip, timezone) cache for sticky proxy sessions
-        self._session_geo: dict[str, tuple[str | None, str | None]] = {}
-        if self._proxy:
-            try:
-                geo = await _resolve_proxy_geo(self._proxy.to_playwright())
-                self._cached_webrtc_ip = geo.get("ip")
-                self._cached_timezone = geo.get("timezone")
-                self.has_proxy = bool(self._cached_webrtc_ip)
-            except Exception:
-                logger.warning("camoufox.proxy_unavailable: geo resolution failed")
+
+        # Validate proxy credentials so callers can rely on `has_proxy` to gate retry logic.
+        if self._proxy is not None and not await self._validate_proxy():
+            logger.warning("camoufox.proxy_validation_failed: disabling proxy")
+            self._proxy = None
+        self.has_proxy: bool = self._proxy is not None
 
         self._shared_ctx: BrowserContext = await AsyncNewContext(
             self._browser,
             ignore_https_errors=True,
             extra_http_headers={"accept-encoding": "identity"},
         )
+
+    async def _validate_proxy(self) -> bool:
+        """Issue a quick request through the proxy to confirm creds work."""
+        if not self._browser or not self._proxy:
+            return False
+        ctx: BrowserContext | None = None
+        try:
+            ctx = await AsyncNewContext(
+                self._browser,
+                proxy=self._proxy.to_playwright(),
+                ignore_https_errors=True,
+            )
+            response = await ctx.request.get("https://api.ipify.org/?format=json", timeout=10_000)
+            return response.ok
+        except Exception as e:
+            logger.warning("camoufox.proxy_check_failed", extra={"error": str(e)})
+            return False
+        finally:
+            if ctx is not None:
+                with suppress(Exception):
+                    await ctx.close()
 
     @property
     def pid(self) -> int | None:
@@ -185,22 +198,6 @@ class CamoufoxBrowser:
         """Total RSS of the camoufox process tree in MB."""
         p = self.pid
         return _process_tree_rss_mb(p) if p else 0.0
-
-    async def _resolve_session_geo(
-        self, proxy: Proxy, session_id: str
-    ) -> tuple[tuple[str | None, str | None], dict[str, str]]:
-        """Resolve and cache (webrtc_ip, timezone) for a sticky proxy session."""
-        proxy_dict = _build_sticky_proxy(proxy, session_id)
-        if session_id in self._session_geo:
-            return self._session_geo[session_id], proxy_dict
-        try:
-            geo = await _resolve_proxy_geo(proxy_dict)
-            result = (geo.get("ip"), geo.get("timezone"))
-        except Exception:
-            logger.warning("camoufox.session_geo_failed session=%s", session_id)
-            result = (None, None)
-        self._session_geo[session_id] = result
-        return result, proxy_dict
 
     def check_alive(self) -> bool:
         """Return True if the underlying browser process is still connected."""
@@ -235,34 +232,27 @@ class CamoufoxBrowser:
         }
 
         if use_proxy and self._proxy and proxy_session_id:
-            (webrtc_ip, timezone), proxy_dict = await self._resolve_session_geo(self._proxy, proxy_session_id)
-            if webrtc_ip:
-                if timezone:
-                    ctx_kwargs["timezone_id"] = timezone
-                ctx = await self._new_context(
-                    self._browser,
-                    proxy=proxy_dict,
-                    webrtc_ip=webrtc_ip,
-                    **ctx_kwargs,
-                )
-                page = await ctx.new_page()
-                page.set_default_timeout(30_000)
-                return BrowserPageSession(page, ctx, shared=False)
-
-        if use_proxy and self._proxy and self._cached_webrtc_ip:
-            if self._cached_timezone:
-                ctx_kwargs["timezone_id"] = self._cached_timezone
+            proxy_dict = _build_sticky_proxy(self._proxy, proxy_session_id)
             ctx = await self._new_context(
                 self._browser,
-                proxy=self._proxy.to_playwright(),
-                webrtc_ip=self._cached_webrtc_ip,
+                proxy=proxy_dict,
                 **ctx_kwargs,
             )
             page = await ctx.new_page()
             page.set_default_timeout(30_000)
             return BrowserPageSession(page, ctx, shared=False)
 
-        if use_proxy and (not self._proxy or not self._cached_webrtc_ip):
+        if use_proxy and self._proxy:
+            ctx = await self._new_context(
+                self._browser,
+                proxy=self._proxy.to_playwright(),
+                **ctx_kwargs,
+            )
+            page = await ctx.new_page()
+            page.set_default_timeout(30_000)
+            return BrowserPageSession(page, ctx, shared=False)
+
+        if use_proxy and not self._proxy:
             logger.warning("camoufox.proxy_unavailable: falling back to no-proxy")
 
         ctx = await self._new_context(self._browser, **ctx_kwargs)

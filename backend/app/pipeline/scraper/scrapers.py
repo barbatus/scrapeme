@@ -328,17 +328,30 @@ async def scrape_md(
             )
         else:
             # Already tried with solvers — give up.
-            logger.exception("scrape.error", extra={"url": config.url, "error": str(e)})
+            logger.exception(
+                "scrape.error",
+                extra={
+                    "url": config.url,
+                    "use_proxy": config.use_proxy,
+                    "proxy_session": config.proxy_session_id,
+                    "solve_challenges": config.solve_challenges,
+                    "retry_attempt": retry_attempt,
+                    "error": str(e),
+                },
+            )
             raise
 
         logger.warning(
             "scrape.retry",
             extra={
                 "url": config.url,
+                "error": str(e),
                 "retry_attempt": retry_attempt + 1,
+                "from_proxy": config.use_proxy,
+                "from_session": config.proxy_session_id,
+                "next_proxy": new_config.use_proxy,
                 "next_session": new_config.proxy_session_id,
                 "next_solve": new_config.solve_challenges,
-                "error": str(e),
             },
         )
 
