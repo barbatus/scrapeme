@@ -307,7 +307,7 @@ class SearchNode(BaseNode[ScrapeState, None, ScrapeOutput]):
         return DispatchScrape()
 
 
-SCRAPE_BATCH_SIZE: int = 5
+SCRAPE_BATCH_SIZE: int = 2
 
 
 class DispatchScrape(BaseNode[ScrapeState, None, ScrapeOutput]):

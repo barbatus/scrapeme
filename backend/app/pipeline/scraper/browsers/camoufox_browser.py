@@ -32,7 +32,7 @@ from .page_session import BrowserPageSession
 logger = logging.getLogger(__name__)
 
 OS_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
-MAX_MEMORY_MB = 3200
+URL_RECYCLE_THRESHOLD = 100
 
 
 def _process_tree_rss_mb(pid: int) -> float:
@@ -140,6 +140,7 @@ class CamoufoxBrowser:
         self._closed = False
         self._engine = _DaemonEngine()
         self._browser: Browser | None = None
+        self._scraped_url_count: int = 0
 
         self._engine.start_event.wait()
         asyncio.run_coroutine_threadsafe(self._async_init(), self._engine.loop).result()
@@ -198,6 +199,13 @@ class CamoufoxBrowser:
         """Total RSS of the camoufox process tree in MB."""
         p = self.pid
         return _process_tree_rss_mb(p) if p else 0.0
+
+    @property
+    def scraped_url_count(self) -> int:
+        return self._scraped_url_count
+
+    def record_scrape(self) -> None:
+        self._scraped_url_count += 1
 
     def check_alive(self) -> bool:
         """Return True if the underlying browser process is still connected."""

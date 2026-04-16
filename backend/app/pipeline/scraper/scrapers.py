@@ -170,6 +170,9 @@ async def scrape_md(
     if config.solver_settings:
         _apply_solver_settings(config.solver_settings)
 
+    if retry_attempt == 0:
+        browser.record_scrape()
+
     # Auto-generate sticky session ID for proxy attempts that don't have one
     if config.use_proxy and not config.proxy_session_id:
         config = dataclasses.replace(config, proxy_session_id=_gen_session_id())

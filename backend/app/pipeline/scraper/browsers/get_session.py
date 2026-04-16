@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from playwright.async_api import StorageState
 
-from .camoufox_browser import MAX_MEMORY_MB, CamoufoxBrowser, ProxyAuth
+from .camoufox_browser import URL_RECYCLE_THRESHOLD, CamoufoxBrowser, ProxyAuth
 from .cdp_session import CDPBrowserPool
 
 logger = logging.getLogger(__name__)
@@ -36,8 +36,12 @@ def get_camoufox(
             _camoufox.close()
         _camoufox = None
 
-    if _camoufox is not None and _camoufox.memory_mb() > MAX_MEMORY_MB:
-        logger.warning("camoufox.memory_restart rss=%.0fMB limit=%dMB", _camoufox.memory_mb(), MAX_MEMORY_MB)
+    if _camoufox is not None and _camoufox.scraped_url_count >= URL_RECYCLE_THRESHOLD:
+        logger.warning(
+            "camoufox.url_count_restart count=%d threshold=%d",
+            _camoufox.scraped_url_count,
+            URL_RECYCLE_THRESHOLD,
+        )
         with suppress(Exception):
             _camoufox.close()
         _camoufox = None

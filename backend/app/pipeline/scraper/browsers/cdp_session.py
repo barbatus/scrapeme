@@ -63,6 +63,9 @@ class CDPBrowserPool:
             self._pool.put_nowait(ctx)
         logger.info("cdp_pool.ready")
 
+    def record_scrape(self) -> None:
+        pass
+
     async def async_new_page(
         self,
         *,
