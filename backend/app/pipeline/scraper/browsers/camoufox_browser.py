@@ -208,8 +208,9 @@ class CamoufoxBrowser:
         self._scraped_url_count += 1
 
     def check_alive(self) -> bool:
-        """Return True if the underlying browser process is still connected."""
         if self._closed or self._browser is None:
+            return False
+        if not self._engine.thread.is_alive() or not self._engine.loop.is_running():
             return False
         return self._browser.is_connected()
 
