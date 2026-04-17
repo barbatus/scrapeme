@@ -30,6 +30,12 @@ class BotDetectedException(ScraperException):
         self.config = config
 
 
+class RateLimitException(ScraperException):
+    def __init__(self, url: str, status_code: int) -> None:
+        super().__init__(f"Rate limited ({status_code}) on {url}")
+        self.status_code = status_code
+
+
 class CaptchaSolveException(ScraperException):
     def __init__(self, url: str, reason: str) -> None:
         super().__init__(f"Captcha solve failed on {url}: {reason}")

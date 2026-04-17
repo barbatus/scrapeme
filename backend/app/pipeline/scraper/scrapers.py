@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from playwright.async_api import StorageState
 from .browsers.page_session import BrowserPageSession
 from .consent_cookies import CONSENT_COOKIES
-from .exceptions import BotDetectedException, ScraperException
+from .exceptions import BotDetectedException, RateLimitException, ScraperException
 from .helpers import ScrapeStats
 from .solvers import (
     ChallengeResult,
@@ -55,6 +55,9 @@ class ScrapeResultBrowser:
     html: str
     stats: ScrapeStats
     browser_state: StorageState | None = None
+
+
+BOT_RETRY_DELAY_SEC: float = 5
 
 
 def parse_domain(url: str) -> str:
@@ -167,6 +170,9 @@ async def scrape_md(
 ) -> ScrapeResultBrowser:
     start_time = start_time or monotonic()
 
+    if config.cooldown_sec > 0:
+        await asyncio.sleep(config.cooldown_sec)
+
     if config.solver_settings:
         _apply_solver_settings(config.solver_settings)
 
@@ -211,9 +217,9 @@ async def scrape_md(
 
         await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
         if page.status_code is not None and page.status_code >= 400:
-            # 403/429 — escalate to proxy retry (bot/geo block or rate limit).
-            # Other 4xx/5xx are genuine errors (404, 500, etc.).
-            if page.status_code in (403, 429):
+            if page.status_code == 429:
+                raise RateLimitException(config.url, page.status_code)
+            if page.status_code == 403:
                 raise _bot_detected_exception(
                     config, f"HTTP {page.status_code} on {config.url}", start_time, retry_attempt
                 )
@@ -290,6 +296,28 @@ async def scrape_md(
     except Exception as e:
         if page:
             await browser.async_release_page(page)
+
+        # Rate limit (429): retry same config after cooldown, up to 2 times.
+        if isinstance(e, RateLimitException):
+            if config.rate_limit_retries < 2:
+                logger.warning(
+                    "scrape.retry_rate_limit",
+                    extra={"url": config.url, "attempt": config.rate_limit_retries + 1},
+                )
+                new_config = dataclasses.replace(
+                    config,
+                    rate_limit_retries=config.rate_limit_retries + 1,
+                    cooldown_sec=BOT_RETRY_DELAY_SEC,
+                )
+                return await scrape_md(
+                    config=new_config,
+                    browser=browser,
+                    retry_attempt=retry_attempt,
+                    on_validate=on_validate,
+                    start_time=start_time,
+                    last_exception=e,
+                )
+            raise
 
         is_bot_detected = isinstance(e, BotDetectedException)
         if not is_bot_detected:
@@ -454,6 +482,8 @@ class ScraperConfig:
     cookies: list[SetCookieParam] | None = None
     extra_headers: dict[str, str] | None = None
     proxy_session_id: str | None = None
+    cooldown_sec: float = 0
+    rate_limit_retries: int = 0
     solve_challenges: bool = False
     solver_settings: SolverSettings | None = None
     markdown_fn: Callable[[str], str] | None = None
