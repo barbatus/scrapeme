@@ -28,7 +28,7 @@ VAT_RATE = Decimal("0.23")
 INFRA_COST_PER_REQUEST = Decimal("0.02")
 
 
-PROXY_COST_PER_GB = Decimal("1.00")
+PROXY_COST_PER_GB = Decimal("0.49")
 
 
 CDP_COST_PER_GB = Decimal("8.40")
