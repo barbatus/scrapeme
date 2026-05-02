@@ -219,7 +219,7 @@ async def scrape_md(
         if page.status_code is not None and page.status_code >= 400:
             if page.status_code == 429:
                 raise RateLimitException(config.url, page.status_code)
-            if page.status_code == 403:
+            if page.status_code in (401, 403):
                 raise _bot_detected_exception(
                     config, f"HTTP {page.status_code} on {config.url}", start_time, retry_attempt
                 )
@@ -339,32 +339,33 @@ async def scrape_md(
         if not browser.has_proxy:
             raise
 
-        # State machine: no_proxy → proxy_no_solve → proxy_with_solve → fail
+        # State machine: no_proxy → proxy → fail
         if not config.use_proxy:
-            # Escalate to first proxy attempt with a fresh sticky session, no solvers.
+            # Escalate to first proxy attempt with a fresh sticky session.
             new_config = dataclasses.replace(
                 config,
                 use_proxy=True,
                 proxy_session_id=_gen_session_id(),
-                solve_challenges=False,
+                proxy_attempts=1,
             )
-        elif not config.solve_challenges:
-            # Second proxy attempt: rotate session (new IP) and enable solvers.
-            # Disable script blocking — captcha solvers need JS from their domains.
+        elif config.proxy_attempts < 2:
+            enable_solve = config.proxy_attempts >= 1
             new_config = dataclasses.replace(
                 config,
                 proxy_session_id=_gen_session_id(),
-                solve_challenges=True,
-                block_scripts=False,
+                proxy_attempts=config.proxy_attempts + 1,
+                solve_challenges=enable_solve,
+                block_scripts=False if enable_solve else config.block_scripts,
             )
         else:
-            # Already tried with solvers — give up.
+            # Exhausted proxy attempts — give up.
             logger.exception(
                 "scrape.error",
                 extra={
                     "url": config.url,
                     "use_proxy": config.use_proxy,
                     "proxy_session": config.proxy_session_id,
+                    "proxy_attempts": config.proxy_attempts,
                     "solve_challenges": config.solve_challenges,
                     "retry_attempt": retry_attempt,
                     "error": str(e),
@@ -484,6 +485,7 @@ class ScraperConfig:
     proxy_session_id: str | None = None
     cooldown_sec: float = 0
     rate_limit_retries: int = 0
+    proxy_attempts: int = 0
     solve_challenges: bool = False
     solver_settings: SolverSettings | None = None
     markdown_fn: Callable[[str], str] | None = None
