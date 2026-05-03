@@ -127,6 +127,7 @@ class CamoufoxBrowser:
             "locale": ["en-US"],
             "enable_cache": False,
             "block_images": block_images,
+            "os": OS_MAP.get(platform.system(), "linux"),
             "screen": Screen(min_width=1280, max_width=1920, min_height=800, max_height=1080),
         }
         # Allow overriding the binary path via env var (for Docker with direct download)

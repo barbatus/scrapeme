@@ -5,11 +5,10 @@ FROM python:3.12-slim-bookworm AS builder
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    CAMOUFOX_PATH=/opt/camoufox/camoufox-bin \
     CAMOUFOX_VERSION=146
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl unzip build-essential libpq-dev \
+    build-essential libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir poetry==1.8.4
@@ -20,21 +19,7 @@ COPY pyproject.toml poetry.lock* ./
 RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
-# Pre-download Camoufox browser binary
-COPY scripts/patch_camoufox.py /tmp/patch_camoufox.py
-RUN ARCH=$(dpkg --print-architecture | sed 's/amd64/x86_64/') \
-    && mkdir -p /opt/camoufox \
-    && curl -sL "https://github.com/barbatus/camoufox/releases/download/v146.0.1-alpha.25/camoufox-146.0.1-alpha.25-lin.${ARCH}.zip" -o /tmp/cf.zip \
-    && unzip -qo /tmp/cf.zip -d /opt/camoufox \
-    && rm /tmp/cf.zip \
-    && python /tmp/patch_camoufox.py \
-    && rm /tmp/patch_camoufox.py \
-    && mkdir -p /root/.cache/camoufox/browsers/official \
-    && ln -s /opt/camoufox /root/.cache/camoufox/browsers/official/146.0.1-alpha.25 \
-    && touch /root/.cache/camoufox/.0.5_FLAG \
-    && echo '{"version":"146.0.1","build":"alpha.25","prerelease":true}' > /opt/camoufox/version.json \
-    && python -m camoufox sync 2>/dev/null || true \
-    && python -m camoufox set official/prerelease/146.0.1-alpha.25 2>/dev/null || true
+RUN yes | python -m camoufox fetch official/146.0.1-beta.25
 
 # UBO addon
 RUN python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"
@@ -53,7 +38,6 @@ FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    CAMOUFOX_PATH=/opt/camoufox/camoufox-bin \
     CAMOUFOX_VERSION=146
 
 # Runtime-only system libs (no build-essential, no curl, no unzip)
@@ -73,8 +57,7 @@ WORKDIR /app
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
-# Copy browser binaries + cache
-COPY --from=builder /opt/camoufox /opt/camoufox
+# Copy browser binary + camoufox cache (multiversion store)
 COPY --from=builder /root/.cache /root/.cache
 
 # Copy application code

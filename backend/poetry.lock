@@ -819,8 +819,8 @@ gui = ["PySide6"]
 [package.source]
 type = "git"
 url = "https://github.com/barbatus/camoufox.git"
-reference = "HEAD"
-resolved_reference = "fe9e5742d711ee0f11738bdd01a3f5d84e7fca45"
+reference = "ce1c8d5cff8cda32df5a695a49bf67951fe09f0a"
+resolved_reference = "ce1c8d5cff8cda32df5a695a49bf67951fe09f0a"
 subdirectory = "pythonlib"
 
 [[package]]
@@ -7648,4 +7648,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "8768158f4f0b2c8b167cf5c1984fc74dc31b6d0ff771730ec8113fb160e515a3"
+content-hash = "d915d151cb0481c16a8db1af0e5078d92f7c526d387a28afe53a679f4b4754ef"
