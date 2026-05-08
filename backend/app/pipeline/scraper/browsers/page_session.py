@@ -21,6 +21,22 @@ WaitUntil = Literal["commit", "domcontentloaded", "load", "networkidle"]
 _sysrand = secrets.SystemRandom()
 
 
+# Domains blocked unconditionally (ad networks, trackers, tag managers).
+BLOCKED_HOSTS: frozenset[str] = frozenset(
+    {
+        "googletagmanager.com",
+        "doubleclick.net",
+        "googlesyndication.com",
+        "google-analytics.com",
+        "googleadservices.com",
+        "taboola.com",
+        "outbrain.com",
+        "facebook.net",
+        "amazon-adsystem.com",
+        "adnxs.com",
+    }
+)
+
 # Script hosts that must never be blocked (captcha/bot-check providers).
 ALLOWED_SCRIPT_HOSTS: frozenset[str] = frozenset(
     {
@@ -158,16 +174,19 @@ class BrowserPageSession:
 
         async def handler(route: Route) -> None:
             rtype = route.request.resource_type
+            req_host = urlparse(route.request.url).hostname or ""
             # Capture the page domain from the first document request
             if rtype == "document" and not first_party_domain:
-                host = urlparse(route.request.url).hostname or ""
-                parts = host.rsplit(".", 2)
-                first_party_domain.append(".".join(parts[-2:]) if len(parts) >= 2 else host)
+                parts = req_host.rsplit(".", 2)
+                first_party_domain.append(".".join(parts[-2:]) if len(parts) >= 2 else req_host)
+            # Always block known ad/tracker domains
+            if any(req_host == h or req_host.endswith(f".{h}") for h in BLOCKED_HOSTS):
+                await route.abort()
+                return
             if rtype in blocked:
                 await route.abort()
                 return
             if block_scripts and rtype == "script":
-                req_host = urlparse(route.request.url).hostname or ""
                 if not is_allowed(req_host):
                     await route.abort()
                     return
