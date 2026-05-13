@@ -24,10 +24,10 @@ if TYPE_CHECKING:
 from camoufox.async_api import AsyncNewBrowser, AsyncNewContext
 from hrequests.browser.engine import BrowserEngine, assert_browser
 from hrequests.browser.proxy import Proxy
-from hrequests.proxies import evomi
 
 from ..exceptions import BrowserClosedError
 from .page_session import BrowserPageSession
+from .proxy import ProxyProvider, from_url as build_proxy_url
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,7 @@ class CamoufoxBrowser:
             headless = "virtual"
 
         self._proxy: Proxy | None = (
-            Proxy.from_url(str(evomi.ResidentialProxy(username=proxy_auth["username"], key=proxy_auth["key"])))
+            Proxy.from_url(build_proxy_url(ProxyProvider.EVOMI, proxy_auth["username"], proxy_auth["key"]))
             if proxy_auth
             else None
         )
