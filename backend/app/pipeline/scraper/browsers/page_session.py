@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from contextlib import suppress
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlparse
@@ -149,6 +149,7 @@ class BrowserPageSession:
         block_styles: bool = False,
         block_media: bool = False,
         block_scripts: bool = False,
+        extra_blocked_hosts: Iterable[str] = (),
     ) -> None:
         """Block selected resource types via page-level route interception."""
         blocked: set[str] = set()
@@ -159,7 +160,8 @@ class BrowserPageSession:
             blocked.add("stylesheet")
         if block_media:
             blocked.add("media")
-        if not blocked and not block_scripts:
+        extra_hosts: tuple[str, ...] = tuple(extra_blocked_hosts)
+        if not blocked and not block_scripts and not extra_hosts:
             return
 
         first_party_domain: list[str] = []  # mutable container for closure
@@ -181,6 +183,9 @@ class BrowserPageSession:
                 first_party_domain.append(".".join(parts[-2:]) if len(parts) >= 2 else req_host)
             # Always block known ad/tracker domains
             if any(req_host == h or req_host.endswith(f".{h}") for h in BLOCKED_HOSTS):
+                await route.abort()
+                return
+            if extra_hosts and any(req_host == h or req_host.endswith(f".{h}") for h in extra_hosts):
                 await route.abort()
                 return
             if rtype in blocked:

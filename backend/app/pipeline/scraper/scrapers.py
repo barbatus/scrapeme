@@ -8,7 +8,7 @@ import logging
 import re
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -202,12 +202,19 @@ async def scrape_md(
         )
         if config.extra_headers:
             await page.page.set_extra_http_headers(config.extra_headers)
-        if config.block_images or config.block_styles or config.block_media or config.block_scripts:
+        if (
+            config.block_images
+            or config.block_styles
+            or config.block_media
+            or config.block_scripts
+            or config.extra_blocked_hosts
+        ):
             await page.install_resource_blocking(
                 block_images=config.block_images,
                 block_styles=config.block_styles,
                 block_media=config.block_media,
                 block_scripts=config.block_scripts,
+                extra_blocked_hosts=config.extra_blocked_hosts,
             )
         try:
             cookies_to_inject = config.cookies if config.cookies is not None else CONSENT_COOKIES
@@ -478,6 +485,7 @@ class ScraperConfig:
     block_styles: bool = True
     block_media: bool = True
     block_scripts: bool = False
+    extra_blocked_hosts: list[str] = field(default_factory=list)
     min_markdown_length: int = 100
     browser_state: dict[str, object] | None = None
     cookies: list[SetCookieParam] | None = None
