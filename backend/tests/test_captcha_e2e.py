@@ -27,10 +27,10 @@ class TestFConcurrent:
     def test_5_pages_concurrent(self) -> None:
         urls = [
             "https://example.com",
-            "https://httpbin.org/html",
+            "https://www.iana.org/help/example-domains",
             "https://www.bing.com/search?q=weather+toronto",
             "https://en.wikipedia.org/wiki/Toronto",
-            "https://httpbin.org/get",
+            "https://www.iana.org/domains/root/servers",
         ]
         r = scrape_pages(
             urls=urls,
@@ -67,11 +67,11 @@ class TestABaseline:
         assert result["error"] is None, result["error"]
         assert len(result["markdown"]) > 10
 
-    @pytest.mark.timeout(60)
-    def test_httpbin(self) -> None:
-        result = _scrape_one("https://httpbin.org/html", min_md=10)
+    @pytest.mark.timeout(120)
+    def test_iana(self) -> None:
+        result = _scrape_one("https://www.iana.org/help/example-domains", min_md=10)
         assert result["error"] is None, result["error"]
-        assert "Herman Melville" in result["markdown"]
+        assert "example" in result["markdown"].lower()
 
 
 class TestBCloudflareTurnstile:

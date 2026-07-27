@@ -51,9 +51,9 @@ class TestBasicScraping:
         """Scrape 4 pages concurrently on the same browser."""
         urls = [
             "https://example.com",
-            "https://httpbin.org/html",
+            "https://www.iana.org/help/example-domains",
             "https://example.org",
-            "https://httpbin.org/get",
+            "https://www.iana.org/domains/root/servers",
         ]
 
         async def scrape_all():
@@ -112,7 +112,7 @@ class TestProxyScraping:
 
         async def scrape():
             return await scrape_md(
-                config=ScraperConfig(url="https://httpbin.org/ip", use_proxy=True, min_markdown_length=0),
+                config=ScraperConfig(url="https://www.iana.org/", use_proxy=True, min_markdown_length=0),
                 browser=browser_with_proxy,
             )
 
@@ -125,9 +125,9 @@ class TestProxyScraping:
         """Scrape 4 pages concurrently through the proxy."""
         urls = [
             "https://example.com",
-            "https://httpbin.org/ip",
+            "https://www.iana.org/",
             "https://example.org",
-            "https://httpbin.org/get",
+            "https://www.iana.org/help/example-domains",
         ]
 
         async def scrape_all():
@@ -173,7 +173,7 @@ class TestBatchScraping:
             # Batch 3
             "https://example.com",
             "https://example.org",
-            "https://httpbin.org/html",
+            "https://www.iana.org/help/example-domains",
             "https://www.iana.org/domains/reserved",
             "https://finance.yahoo.com/sectors/technology/",
             # Batch 4
@@ -193,7 +193,7 @@ class TestBatchScraping:
             "https://www.benzinga.com/analyst-ratings",
             "https://www.gurufocus.com/guru/list",
             "https://example.com/",
-            "https://httpbin.org/get",
+            "https://www.iana.org/domains/root/servers",
         ]
 
         batch_size = 5

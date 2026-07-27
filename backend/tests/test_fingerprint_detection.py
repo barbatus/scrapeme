@@ -41,7 +41,7 @@ async def _run_fingerprint(browser: CamoufoxBrowser) -> dict:
 
     sesh = await browser.async_new_page(accept_downloads=True)
     try:
-        await sesh.goto("https://httpbin.org/html", wait_until="load")
+        await sesh.goto("https://www.iana.org/help/example-domains", wait_until="load")
 
         await sesh.evaluate("window.__fpResult = null; window.__fpError = null;")
         await sesh.page.add_script_tag(
