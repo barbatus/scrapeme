@@ -5,7 +5,7 @@ FROM python:3.12-slim-bookworm AS builder
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    CAMOUFOX_VERSION=146
+    CAMOUFOX_VERSION=152
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential libpq-dev \
@@ -19,7 +19,7 @@ COPY pyproject.toml poetry.lock* ./
 RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
-RUN yes | python -m camoufox fetch official/146.0.1-beta.25
+RUN yes | python -m camoufox fetch official/152.0.4-beta.28
 
 # UBO addon
 RUN python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"

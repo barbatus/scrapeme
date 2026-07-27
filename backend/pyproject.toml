@@ -26,7 +26,7 @@ lxml = "^5.3.0"
 jinja2 = "^3.1.0"
 markdownify = "^0.14.0"
 hrequests = {extras = ["all"], git = "https://github.com/barbatus/hrequests", rev = "58da0672855a64ab26c6eb305d2800beaa67e5df"}
-camoufox = {extras = ["geoip"], git = "https://github.com/barbatus/camoufox.git", rev = "ce1c8d5cff8cda32df5a695a49bf67951fe09f0a", subdirectory = "pythonlib"}
+camoufox = {extras = ["geoip"], git = "https://github.com/barbatus/camoufox.git", rev = "77d9ce1b108136c696fa8e04ba69201f626448d9", subdirectory = "pythonlib"}
 prometheus-client = "^0.21.0"
 sentry-sdk = { extras = ["fastapi", "celery"], version = "^2.0.0" }
 redis = "^7.3.0"

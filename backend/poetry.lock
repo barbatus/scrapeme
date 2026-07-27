@@ -785,7 +785,7 @@ develop = ["aiomisc-pytest", "coveralls", "pylama[toml]", "pytest", "pytest-cov"
 
 [[package]]
 name = "camoufox"
-version = "0.5.0"
+version = "0.5.4"
 description = "Wrapper around Playwright to help launch Camoufox"
 optional = false
 python-versions = "^3.10"
@@ -802,7 +802,7 @@ lxml = "*"
 numpy = "*"
 orjson = "*"
 platformdirs = "*"
-playwright = "*"
+playwright = "<1.61"
 pysocks = "*"
 pyyaml = "*"
 requests = "*"
@@ -819,8 +819,8 @@ gui = ["PySide6"]
 [package.source]
 type = "git"
 url = "https://github.com/barbatus/camoufox.git"
-reference = "ce1c8d5cff8cda32df5a695a49bf67951fe09f0a"
-resolved_reference = "ce1c8d5cff8cda32df5a695a49bf67951fe09f0a"
+reference = "77d9ce1b108136c696fa8e04ba69201f626448d9"
+resolved_reference = "77d9ce1b108136c696fa8e04ba69201f626448d9"
 subdirectory = "pythonlib"
 
 [[package]]
@@ -7648,4 +7648,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "d915d151cb0481c16a8db1af0e5078d92f7c526d387a28afe53a679f4b4754ef"
+content-hash = "72ab7a596d9ff5db0b21b827c04f72be3b2d3d859be36c6cddbe3ec3771487ae"
