@@ -21,11 +21,11 @@ def solve_datadome(
     proxy_password: str,
 ) -> dict[str, Any] | None:
     """Solve a DataDome challenge via 2Captcha."""
-    solver = TwoCaptcha(get_captcha_token(), defaultTimeout=30, pollingInterval=5)
+    solver = TwoCaptcha(get_captcha_token(), defaultTimeout=120, pollingInterval=5)
 
     proxy = {
         "type": "HTTP",
-        "uri": f"{proxy_username}:{proxy_password}@rp.evomi.com:1000",
+        "uri": f"{proxy_username}:{proxy_password}@core-residential.evomi.com:1000",
     }
 
     try:
@@ -42,7 +42,7 @@ def solve_datadome(
         return None
 
 
-async def async_solve_datadome(timeout: float = 30, **kwargs: Any) -> dict[str, Any] | None:
+async def async_solve_datadome(timeout: float = 130, **kwargs: Any) -> dict[str, Any] | None:
     try:
         return await asyncio.wait_for(
             asyncio.get_event_loop().run_in_executor(None, functools.partial(solve_datadome, **kwargs)),

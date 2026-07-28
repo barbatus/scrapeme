@@ -105,6 +105,7 @@ __all__ = [
     "detect_bot",
     "detect_captcha",
     "detect_press_and_hold",
+    "is_datadome_challenge",
     "solve_captcha",
     "solve_challenges",
     "solve_cloudflare_challenge",

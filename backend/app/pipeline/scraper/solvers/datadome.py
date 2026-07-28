@@ -16,7 +16,7 @@ from .twocaptcha_client import async_solve_datadome
 logger = logging.getLogger(__name__)
 
 DATADOME_RE: re.Pattern[str] = re.compile(
-    r'src="(https://geo\.captcha-delivery\.com/captcha/\?[^"]+)"',
+    r'src="(https://geo\.captcha-delivery\.com/(?:captcha|interstitial)/\?[^"]+)"',
 )
 
 
@@ -33,7 +33,7 @@ async def _extract_captcha_url(page: PageSession) -> str | None:
     return None
 
 
-async def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
+async def solve_datadome_challenge(page: PageSession, *, domain: str, proxy_password: str | None = None) -> None:
     """Detect and solve a DataDome challenge in the browser.
 
     1. Detect DataDome challenge on the camoufox page
@@ -68,17 +68,18 @@ async def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
         page_url=page_url,
         user_agent=browser_ua,
         proxy_username=get_proxy_username(),
-        proxy_password=get_proxy_pwd(),
+        proxy_password=proxy_password or get_proxy_pwd(),
     )
 
     if not result:
         logger.warning(f"datadome_solver.unsolved domain={domain}")
         return
 
-    # 2captcha returns {"cookie": "datadome=xxx; ...", "code": "..."}
-    cookie_val = result.get("cookie", "")
+    cookie_val = result.get("cookie") or result.get("code") or ""
     if not cookie_val:
-        logger.warning(f"datadome_solver.no_cookie domain={domain}")
+        logger.warning(
+            f"datadome_solver.no_cookie domain={domain} result_keys={sorted(result.keys())} result={str(result)[:200]}"
+        )
         return
 
     # Parse cookie — could be "datadome=xxx; ..." or just a value
@@ -101,6 +102,6 @@ async def solve_datadome_challenge(page: PageSession, *, domain: str) -> None:
         ]
     )
 
-    await page.goto(page_url, wait_until="domcontentloaded", timeout=30_000)
+    await page.goto(page_url, wait_until="domcontentloaded", timeout=60_000)
     await asyncio.sleep(3)
     logger.info(f"datadome_solver.solved domain={domain}")

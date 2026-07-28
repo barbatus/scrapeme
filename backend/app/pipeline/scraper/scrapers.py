@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 import hrequests
 from markdownify import markdownify as md
 
+from .browsers.camoufox_browser import build_sticky_proxy
 from .browsers.get_session import BrowserSession
 
 if TYPE_CHECKING:
@@ -29,7 +30,9 @@ from .solvers import (
     ChallengeResult,
     accept_all_cookies,
     detect_bot,
+    is_datadome_challenge,
     solve_challenges,
+    solve_datadome_challenge,
 )
 from .solvers.settings import configure as configure_solvers
 
@@ -227,10 +230,20 @@ async def scrape_md(
             if page.status_code == 429:
                 raise RateLimitException(config.url, page.status_code)
             if page.status_code in (401, 403):
-                raise _bot_detected_exception(
-                    config, f"HTTP {page.status_code} on {config.url}", start_time, retry_attempt
-                )
-            raise ScraperException(f"HTTP {page.status_code} on {config.url}")
+                solved = False
+                if config.solve_challenges and browser.proxy and await is_datadome_challenge(page):
+                    await solve_datadome_challenge(
+                        page,
+                        domain=parse_domain(config.url),
+                        proxy_password=build_sticky_proxy(browser.proxy, config.proxy_session_id),
+                    )
+                    solved = page.status_code is None or page.status_code < 400
+                if not solved:
+                    raise _bot_detected_exception(
+                        config, f"HTTP {page.status_code} on {config.url}", start_time, retry_attempt
+                    )
+            else:
+                raise ScraperException(f"HTTP {page.status_code} on {config.url}")
         await asyncio.sleep(config.wait_dom_sec)
 
         await accept_all_cookies(page)

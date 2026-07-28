@@ -27,7 +27,8 @@ from hrequests.browser.proxy import Proxy
 
 from ..exceptions import BrowserClosedError
 from .page_session import BrowserPageSession
-from .proxy import ProxyProvider, from_url as build_proxy_url
+from .proxy import ProxyProvider
+from .proxy import from_url as build_proxy_url
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +51,14 @@ def _process_tree_rss_mb(pid: int) -> float:
     return total / (1024 * 1024)
 
 
-def _build_sticky_proxy(proxy: Proxy, session_id: str) -> dict[str, str]:
+def sticky_proxy_password(base_password: str, session_id: str) -> str:
+    return f"{base_password}_session-{session_id}_lifetime-30"
+
+
+def build_sticky_proxy(proxy: Proxy, session_id: str) -> dict[str, str]:
     """Construct a per-context proxy dict with a sticky session ID (30 min lifetime)."""
     proxy_dict = dict(proxy.to_playwright())
-    proxy_dict["password"] = f"{proxy_dict['password']}_session-{session_id}_lifetime-30"
+    proxy_dict["password"] = sticky_proxy_password(proxy_dict["password"], session_id)
     return proxy_dict
 
 
@@ -116,7 +121,7 @@ class CamoufoxBrowser:
         if platform.system() == "Linux" and not use_headless:
             headless = "virtual"
 
-        self._proxy: Proxy | None = (
+        self.proxy: Proxy | None = (
             Proxy.from_url(build_proxy_url(ProxyProvider.EVOMI, proxy_auth["username"], proxy_auth["key"]))
             if proxy_auth
             else None
@@ -156,10 +161,10 @@ class CamoufoxBrowser:
         )
 
         # Validate proxy credentials so callers can rely on `has_proxy` to gate retry logic.
-        if self._proxy is not None and not await self._validate_proxy():
+        if self.proxy is not None and not await self._validate_proxy():
             logger.warning("camoufox.proxy_validation_failed: disabling proxy")
-            self._proxy = None
-        self.has_proxy: bool = self._proxy is not None
+            self.proxy = None
+        self.has_proxy: bool = self.proxy is not None
 
         self._shared_ctx: BrowserContext = await AsyncNewContext(
             self._browser,
@@ -169,13 +174,13 @@ class CamoufoxBrowser:
 
     async def _validate_proxy(self) -> bool:
         """Issue a quick request through the proxy to confirm creds work."""
-        if not self._browser or not self._proxy:
+        if not self._browser or not self.proxy:
             return False
         ctx: BrowserContext | None = None
         try:
             ctx = await AsyncNewContext(
                 self._browser,
-                proxy=self._proxy.to_playwright(),
+                proxy=self.proxy.to_playwright(),
                 ignore_https_errors=True,
             )
             response = await ctx.request.get("https://api.ipify.org/?format=json", timeout=10_000)
@@ -241,8 +246,8 @@ class CamoufoxBrowser:
             "extra_http_headers": {"accept-encoding": "identity"},
         }
 
-        if use_proxy and self._proxy and proxy_session_id:
-            proxy_dict = _build_sticky_proxy(self._proxy, proxy_session_id)
+        if use_proxy and self.proxy and proxy_session_id:
+            proxy_dict = build_sticky_proxy(self.proxy, proxy_session_id)
             ctx = await self._new_context(
                 self._browser,
                 proxy=proxy_dict,
@@ -252,17 +257,17 @@ class CamoufoxBrowser:
             page.set_default_timeout(30_000)
             return BrowserPageSession(page, ctx, shared=False)
 
-        if use_proxy and self._proxy:
+        if use_proxy and self.proxy:
             ctx = await self._new_context(
                 self._browser,
-                proxy=self._proxy.to_playwright(),
+                proxy=self.proxy.to_playwright(),
                 **ctx_kwargs,
             )
             page = await ctx.new_page()
             page.set_default_timeout(30_000)
             return BrowserPageSession(page, ctx, shared=False)
 
-        if use_proxy and not self._proxy:
+        if use_proxy and not self.proxy:
             logger.warning("camoufox.proxy_unavailable: falling back to no-proxy")
 
         ctx = await self._new_context(self._browser, **ctx_kwargs)
