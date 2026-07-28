@@ -38,7 +38,7 @@ FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    CAMOUFOX_VERSION=146
+    CAMOUFOX_VERSION=152
 
 # Runtime-only system libs (no build-essential, no curl, no unzip)
 RUN apt-get update && apt-get install -y --no-install-recommends \
