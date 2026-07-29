@@ -35,6 +35,7 @@ class CDPBrowserPool:
         self._failed = False
         self._pool: asyncio.Queue[BrowserContext] = asyncio.Queue()
         self.has_proxy: bool = True
+        self.has_mobile_proxy: bool = False
 
         self._thread = Thread(target=self._run_loop, name=f"CDPPool-{id(self)}", daemon=True)
         self._thread.start()
@@ -70,6 +71,7 @@ class CDPBrowserPool:
         self,
         *,
         use_proxy: bool = False,
+        use_mobile: bool = False,
         proxy_session_id: str | None = None,
     ) -> BrowserPageSession:
         ctx = await self._pool.get()

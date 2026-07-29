@@ -109,6 +109,7 @@ class CamoufoxBrowser:
         self,
         *,
         proxy_auth: ProxyAuth | None = None,
+        mobile_proxy_auth: ProxyAuth | None = None,
         use_headless: bool = False,
         block_images: bool = False,
         browser_state: StorageState | None = None,
@@ -124,6 +125,13 @@ class CamoufoxBrowser:
         self.proxy: Proxy | None = (
             Proxy.from_url(build_proxy_url(ProxyProvider.EVOMI, proxy_auth["username"], proxy_auth["key"]))
             if proxy_auth
+            else None
+        )
+        self.mobile_proxy: Proxy | None = (
+            Proxy.from_url(
+                build_proxy_url(ProxyProvider.EVOMI, mobile_proxy_auth["username"], mobile_proxy_auth["key"], mobile=True)
+            )
+            if mobile_proxy_auth
             else None
         )
         self._launch_options: dict[str, object] = {
@@ -161,10 +169,15 @@ class CamoufoxBrowser:
         )
 
         # Validate proxy credentials so callers can rely on `has_proxy` to gate retry logic.
-        if self.proxy is not None and not await self._validate_proxy():
+        if self.proxy is not None and not await self._validate_proxy(self.proxy):
             logger.warning("camoufox.proxy_validation_failed: disabling proxy")
             self.proxy = None
         self.has_proxy: bool = self.proxy is not None
+
+        if self.mobile_proxy is not None and not await self._validate_proxy(self.mobile_proxy):
+            logger.warning("camoufox.mobile_proxy_validation_failed: disabling mobile proxy")
+            self.mobile_proxy = None
+        self.has_mobile_proxy: bool = self.mobile_proxy is not None
 
         self._shared_ctx: BrowserContext = await AsyncNewContext(
             self._browser,
@@ -172,15 +185,15 @@ class CamoufoxBrowser:
             extra_http_headers={"accept-encoding": "identity"},
         )
 
-    async def _validate_proxy(self) -> bool:
+    async def _validate_proxy(self, proxy: Proxy) -> bool:
         """Issue a quick request through the proxy to confirm creds work."""
-        if not self._browser or not self.proxy:
+        if not self._browser:
             return False
         ctx: BrowserContext | None = None
         try:
             ctx = await AsyncNewContext(
                 self._browser,
-                proxy=self.proxy.to_playwright(),
+                proxy=proxy.to_playwright(),
                 ignore_https_errors=True,
             )
             response = await ctx.request.get("https://api.ipify.org/?format=json", timeout=10_000)
@@ -234,6 +247,7 @@ class CamoufoxBrowser:
         self,
         *,
         use_proxy: bool = False,
+        use_mobile: bool = False,
         accept_downloads: bool = False,
         proxy_session_id: str | None = None,
     ) -> BrowserPageSession:
@@ -246,8 +260,11 @@ class CamoufoxBrowser:
             "extra_http_headers": {"accept-encoding": "identity"},
         }
 
-        if use_proxy and self.proxy and proxy_session_id:
-            proxy_dict = build_sticky_proxy(self.proxy, proxy_session_id)
+        # Route through the mobile pool when requested and available, else the residential pool.
+        active_proxy = self.mobile_proxy if (use_mobile and self.mobile_proxy) else self.proxy
+
+        if use_proxy and active_proxy and proxy_session_id:
+            proxy_dict = build_sticky_proxy(active_proxy, proxy_session_id)
             ctx = await self._new_context(
                 self._browser,
                 proxy=proxy_dict,
@@ -257,17 +274,17 @@ class CamoufoxBrowser:
             page.set_default_timeout(30_000)
             return BrowserPageSession(page, ctx, shared=False)
 
-        if use_proxy and self.proxy:
+        if use_proxy and active_proxy:
             ctx = await self._new_context(
                 self._browser,
-                proxy=self.proxy.to_playwright(),
+                proxy=active_proxy.to_playwright(),
                 **ctx_kwargs,
             )
             page = await ctx.new_page()
             page.set_default_timeout(30_000)
             return BrowserPageSession(page, ctx, shared=False)
 
-        if use_proxy and not self.proxy:
+        if use_proxy and not active_proxy:
             logger.warning("camoufox.proxy_unavailable: falling back to no-proxy")
 
         ctx = await self._new_context(self._browser, **ctx_kwargs)

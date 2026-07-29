@@ -25,6 +25,8 @@ def get_camoufox(
     browser_state: StorageState | None = None,
     proxy_username: str | None = None,
     proxy_pwd: str | None = None,
+    mobile_proxy_username: str | None = None,
+    mobile_proxy_pwd: str | None = None,
     launch_overrides: dict[str, object] | None = None,
 ) -> CamoufoxBrowser:
     """Get or create the camoufox browser singleton."""
@@ -50,8 +52,14 @@ def get_camoufox(
         return _camoufox
 
     proxy_auth = ProxyAuth(username=proxy_username, key=proxy_pwd) if proxy_username and proxy_pwd else None
+    mobile_proxy_auth = (
+        ProxyAuth(username=mobile_proxy_username, key=mobile_proxy_pwd)
+        if mobile_proxy_username and mobile_proxy_pwd
+        else None
+    )
     _camoufox = CamoufoxBrowser(
         proxy_auth=proxy_auth,
+        mobile_proxy_auth=mobile_proxy_auth,
         use_headless=use_headless,
         block_images=block_images,
         browser_state=browser_state,

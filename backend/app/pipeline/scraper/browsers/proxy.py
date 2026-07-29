@@ -9,7 +9,12 @@ class ProxyProvider(StrEnum):
     EVOMI = "evomi"
 
 
-def from_url(provider: ProxyProvider, username: str, key: str) -> str:
+EVOMI_RESIDENTIAL_HOST = "core-residential.evomi.com:1000"
+EVOMI_MOBILE_HOST = "mp.evomi.com:3000"
+
+
+def from_url(provider: ProxyProvider, username: str, key: str, *, mobile: bool = False) -> str:
     if provider == ProxyProvider.EVOMI:
-        return f"http://{username}:{key}@core-residential.evomi.com:1000"
+        host = EVOMI_MOBILE_HOST if mobile else EVOMI_RESIDENTIAL_HOST
+        return f"http://{username}:{key}@{host}"
     raise ValueError(f"Unsupported proxy provider: {provider}")

@@ -194,6 +194,7 @@ async def scrape_md(
                 "url": config.url,
                 "retry_attempt": retry_attempt,
                 "use_proxy": config.use_proxy,
+                "use_mobile": config.use_mobile,
                 "proxy_session_id": config.proxy_session_id,
                 "solve_challenges": config.solve_challenges,
             },
@@ -201,6 +202,7 @@ async def scrape_md(
 
         page = await browser.async_new_page(
             use_proxy=config.use_proxy,
+            use_mobile=config.use_mobile,
             proxy_session_id=config.proxy_session_id,
         )
         if config.extra_headers:
@@ -510,6 +512,7 @@ class ScraperConfig:
     solve_challenges: bool = False
     solver_settings: SolverSettings | None = None
     markdown_fn: Callable[[str], str] | None = None
+    use_mobile: bool = False
 
     def copy_with(
         self,
@@ -543,4 +546,5 @@ class ScraperConfig:
             solve_challenges=self.solve_challenges,
             solver_settings=self.solver_settings,
             markdown_fn=self.markdown_fn,
+            use_mobile=self.use_mobile,
         )
