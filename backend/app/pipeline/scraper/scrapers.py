@@ -10,7 +10,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 import hrequests
@@ -527,24 +527,21 @@ class ScraperConfig:
         block_styles: bool | None = None,
         block_media: bool | None = None,
     ) -> ScraperConfig:
-        return ScraperConfig(
-            url=url if url is not None else self.url,
-            use_proxy=use_proxy if use_proxy is not None else self.use_proxy,
-            use_headless=use_headless if use_headless is not None else self.use_headless,
-            use_cdp=use_cdp if use_cdp is not None else self.use_cdp,
-            skip_cdp=skip_cdp if skip_cdp is not None else self.skip_cdp,
-            timeout=timeout if timeout is not None else self.timeout,
-            wait_dom_sec=8 if (use_cdp if use_cdp is not None else self.use_cdp) else self.wait_dom_sec,
-            block_images=block_images if block_images is not None else self.block_images,
-            block_styles=block_styles if block_styles is not None else self.block_styles,
-            block_media=block_media if block_media is not None else self.block_media,
-            min_markdown_length=self.min_markdown_length,
-            browser_state=self.browser_state,
-            cookies=self.cookies,
-            extra_headers=self.extra_headers,
-            proxy_session_id=self.proxy_session_id,
-            solve_challenges=self.solve_challenges,
-            solver_settings=self.solver_settings,
-            markdown_fn=self.markdown_fn,
-            use_mobile=self.use_mobile,
-        )
+        overrides: dict[str, Any] = {
+            k: v
+            for k, v in {
+                "url": url,
+                "use_proxy": use_proxy,
+                "use_headless": use_headless,
+                "use_cdp": use_cdp,
+                "skip_cdp": skip_cdp,
+                "timeout": timeout,
+                "block_images": block_images,
+                "block_styles": block_styles,
+                "block_media": block_media,
+            }.items()
+            if v is not None
+        }
+        effective_use_cdp = use_cdp if use_cdp is not None else self.use_cdp
+        overrides["wait_dom_sec"] = 8 if effective_use_cdp else self.wait_dom_sec
+        return dataclasses.replace(self, **overrides)
