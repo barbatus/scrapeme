@@ -34,6 +34,7 @@ capsolver = "^1.0.7"
 2captcha-python = "^2.0.5"
 psutil = "^7.2.2"
 types-psutil = "^7.2.2.20260130"
+tenacity = "^9.0"
 
 [tool.poetry.group.dev.dependencies]
 ruff = "^0.8.0"

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 import psutil
 from browserforge.fingerprints import Screen
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 if TYPE_CHECKING:
     from concurrent.futures import Future
@@ -25,6 +26,7 @@ from camoufox.async_api import AsyncNewBrowser, AsyncNewContext
 from hrequests.browser.engine import BrowserEngine, assert_browser
 from hrequests.browser.proxy import Proxy
 
+from ..cache import Cache
 from ..exceptions import BrowserClosedError
 from .page_session import BrowserPageSession
 from .proxy import ProxyProvider
@@ -34,6 +36,12 @@ logger = logging.getLogger(__name__)
 
 OS_MAP = {"Linux": "linux", "Darwin": "macos", "Windows": "windows"}
 URL_RECYCLE_THRESHOLD = 100
+_PROXY_VALIDATION_TTL_SEC = 24 * 60 * 60  # cache a successful proxy validation for 24h
+
+
+def _proxy_cache_key(proxy: Proxy) -> str:
+    pw = proxy.to_playwright()
+    return f"proxy_valid:{pw.get('server', '')}|{pw.get('username', '')}"
 
 
 def _process_tree_rss_mb(pid: int) -> float:
@@ -114,9 +122,11 @@ class CamoufoxBrowser:
         block_images: bool = False,
         browser_state: StorageState | None = None,
         launch_overrides: dict[str, object] | None = None,
+        cache: Cache | None = None,
     ) -> None:
         self._browser_state = browser_state
         self._block_images = block_images
+        self._cache = cache
 
         headless: bool | str = use_headless
         if platform.system() == "Linux" and not use_headless:
@@ -129,7 +139,9 @@ class CamoufoxBrowser:
         )
         self.mobile_proxy: Proxy | None = (
             Proxy.from_url(
-                build_proxy_url(ProxyProvider.EVOMI, mobile_proxy_auth["username"], mobile_proxy_auth["key"], mobile=True)
+                build_proxy_url(
+                    ProxyProvider.EVOMI, mobile_proxy_auth["username"], mobile_proxy_auth["key"], mobile=True
+                )
             )
             if mobile_proxy_auth
             else None
@@ -189,6 +201,32 @@ class CamoufoxBrowser:
         """Issue a quick request through the proxy to confirm creds work."""
         if not self._browser:
             return False
+
+        key = _proxy_cache_key(proxy)
+        if self._cache is not None:
+            with suppress(Exception):
+                if await asyncio.to_thread(self._cache.get, key):
+                    return True
+
+        try:
+            await self._check_proxy(proxy)
+        except Exception as e:
+            # Only reached after tenacity exhausts its retries — a persistent failure.
+            logger.warning("camoufox.proxy_check_failed", extra={"error": str(e)})
+            return False
+
+        if self._cache is not None:
+            with suppress(Exception):
+                await asyncio.to_thread(self._cache.set, key, "1", _PROXY_VALIDATION_TTL_SEC)
+        return True
+
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=1, min=1, max=8),
+        retry=retry_if_exception_type(Exception),
+        reraise=True,
+    )
+    async def _check_proxy(self, proxy: Proxy) -> None:
         ctx: BrowserContext | None = None
         try:
             ctx = await AsyncNewContext(
@@ -197,10 +235,8 @@ class CamoufoxBrowser:
                 ignore_https_errors=True,
             )
             response = await ctx.request.get("https://api.ipify.org/?format=json", timeout=10_000)
-            return response.ok
-        except Exception as e:
-            logger.warning("camoufox.proxy_check_failed", extra={"error": str(e)})
-            return False
+            if not response.ok:
+                raise RuntimeError(f"proxy check returned HTTP {response.status}")
         finally:
             if ctx is not None:
                 with suppress(Exception):

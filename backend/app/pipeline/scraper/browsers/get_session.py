@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from playwright.async_api import StorageState
 
+from ..cache import Cache
 from .camoufox_browser import URL_RECYCLE_THRESHOLD, CamoufoxBrowser, ProxyAuth
 from .cdp_session import CDPBrowserPool
 
@@ -28,6 +29,7 @@ def get_camoufox(
     mobile_proxy_username: str | None = None,
     mobile_proxy_pwd: str | None = None,
     launch_overrides: dict[str, object] | None = None,
+    cache: Cache | None = None,
 ) -> CamoufoxBrowser:
     """Get or create the camoufox browser singleton."""
     global _camoufox
@@ -64,6 +66,7 @@ def get_camoufox(
         block_images=block_images,
         browser_state=browser_state,
         launch_overrides=launch_overrides,
+        cache=cache,
     )
     return _camoufox
 
