@@ -209,7 +209,7 @@ class CamoufoxBrowser:
                     return True
 
         try:
-            await self._check_proxy(proxy)
+            await self._check_proxy(proxy, self._browser)
         except Exception as e:
             # Only reached after tenacity exhausts its retries — a persistent failure.
             logger.warning("camoufox.proxy_check_failed", extra={"error": str(e)})
@@ -226,11 +226,11 @@ class CamoufoxBrowser:
         retry=retry_if_exception_type(Exception),
         reraise=True,
     )
-    async def _check_proxy(self, proxy: Proxy) -> None:
+    async def _check_proxy(self, proxy: Proxy, browser: Browser) -> None:
         ctx: BrowserContext | None = None
         try:
             ctx = await AsyncNewContext(
-                self._browser,
+                browser,
                 proxy=proxy.to_playwright(),
                 ignore_https_errors=True,
             )
@@ -296,7 +296,6 @@ class CamoufoxBrowser:
             "extra_http_headers": {"accept-encoding": "identity"},
         }
 
-        # Route through the mobile pool when requested and available, else the residential pool.
         active_proxy = self.mobile_proxy if (use_mobile and self.mobile_proxy) else self.proxy
 
         if use_proxy and active_proxy and proxy_session_id:

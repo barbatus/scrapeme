@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 import hrequests
 from markdownify import markdownify as md
 
-from .browsers.camoufox_browser import build_sticky_proxy
+from .browsers.camoufox_browser import CamoufoxBrowser, build_sticky_proxy
 from .browsers.get_session import BrowserSession
 
 if TYPE_CHECKING:
@@ -30,9 +30,7 @@ from .solvers import (
     ChallengeResult,
     accept_all_cookies,
     detect_bot,
-    is_datadome_challenge,
     solve_challenges,
-    solve_datadome_challenge,
 )
 from .solvers.settings import configure as configure_solvers
 
@@ -105,12 +103,13 @@ async def _detect_and_solve_bot(
     url: str,
     domain: str,
     config: ScraperConfig,
+    proxy_password: str | None = None,
     start_time: float,
     retry_attempt: int,
     attempt: int = 0,
 ) -> list[ChallengeResult]:
     """Detect bot protection and attempt to solve. Recurses once on failure."""
-    blocked = await detect_bot(page)
+    blocked: object = f"HTTP 401 on {url}" if page.status_code == 401 else await detect_bot(page)
     if not blocked:
         return []
 
@@ -119,13 +118,14 @@ async def _detect_and_solve_bot(
 
     # Wait for challenge elements to render
     await asyncio.sleep(2)
-    challenges = await solve_challenges(page, url=url, domain=domain)
+    challenges = await solve_challenges(page, url=url, domain=domain, proxy_password=proxy_password)
 
     return challenges + await _detect_and_solve_bot(
         page,
         url=url,
         domain=domain,
         config=config,
+        proxy_password=proxy_password,
         start_time=start_time,
         retry_attempt=retry_attempt,
         attempt=attempt + 1,
@@ -182,6 +182,9 @@ async def scrape_md(
     if retry_attempt == 0:
         browser.record_scrape()
 
+    if config.use_proxy and not browser.has_proxy:
+        config = dataclasses.replace(config, use_proxy=False, use_mobile=False, proxy_session_id=None)
+
     # Auto-generate sticky session ID for proxy attempts that don't have one
     if config.use_proxy and not config.proxy_session_id:
         config = dataclasses.replace(config, proxy_session_id=_gen_session_id())
@@ -228,24 +231,14 @@ async def scrape_md(
             logger.debug("scrape.consent_cookies_skipped", extra={"url": config.url})
 
         await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
-        if page.status_code is not None and page.status_code >= 400:
+        if page.status_code is not None and page.status_code >= 400 and page.status_code != 401:
             if page.status_code == 429:
                 raise RateLimitException(config.url, page.status_code)
-            if page.status_code in (401, 403):
-                solved = False
-                if config.solve_challenges and browser.proxy and await is_datadome_challenge(page):
-                    await solve_datadome_challenge(
-                        page,
-                        domain=parse_domain(config.url),
-                        proxy_password=build_sticky_proxy(browser.proxy, config.proxy_session_id),
-                    )
-                    solved = page.status_code is None or page.status_code < 400
-                if not solved:
-                    raise _bot_detected_exception(
-                        config, f"HTTP {page.status_code} on {config.url}", start_time, retry_attempt
-                    )
-            else:
-                raise ScraperException(f"HTTP {page.status_code} on {config.url}")
+            if page.status_code == 403:
+                raise _bot_detected_exception(
+                    config, f"HTTP {page.status_code} on {config.url}", start_time, retry_attempt
+                )
+            raise ScraperException(f"HTTP {page.status_code} on {config.url}")
         await asyncio.sleep(config.wait_dom_sec)
 
         await accept_all_cookies(page)
@@ -256,11 +249,18 @@ async def scrape_md(
         # Bot detection: only invoke solvers when explicitly enabled (final retry).
         # First attempts skip solvers and just rotate IPs.
         if config.solve_challenges:
+            proxy = browser.proxy if isinstance(browser, CamoufoxBrowser) else None
+            proxy_password = (
+                build_sticky_proxy(proxy, config.proxy_session_id)["password"]
+                if proxy is not None and config.proxy_session_id
+                else None
+            )
             challenges = await _detect_and_solve_bot(
                 page,
                 url=url,
                 domain=domain,
                 config=config,
+                proxy_password=proxy_password,
                 start_time=start_time,
                 retry_attempt=retry_attempt,
             )

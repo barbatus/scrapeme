@@ -55,7 +55,13 @@ async def _run_solver(
     return ChallengeResult(challenge_type, ChallengeStatus.SOLVED, provider=provider)
 
 
-async def solve_challenges(page: PageSession, *, url: str, domain: str) -> list[ChallengeResult]:
+async def solve_challenges(
+    page: PageSession,
+    *,
+    url: str,
+    domain: str,
+    proxy_password: str | None = None,
+) -> list[ChallengeResult]:
     """Run all challenge solvers and return results for each detected challenge."""
 
     results: list[ChallengeResult] = []
@@ -71,7 +77,7 @@ async def solve_challenges(page: PageSession, *, url: str, domain: str) -> list[
         (
             ChallengeType.DATADOME,
             lambda: is_datadome_challenge(page),
-            lambda: solve_datadome_challenge(page, domain=domain),
+            lambda: solve_datadome_challenge(page, domain=domain, proxy_password=proxy_password),
             lambda: is_datadome_challenge(page),
             ChallengeProvider.TWOCAPTCHA,
         ),

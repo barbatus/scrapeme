@@ -191,10 +191,9 @@ class BrowserPageSession:
             if rtype in blocked:
                 await route.abort()
                 return
-            if block_scripts and rtype == "script":
-                if not is_allowed(req_host):
-                    await route.abort()
-                    return
+            if block_scripts and rtype == "script" and not is_allowed(req_host):
+                await route.abort()
+                return
             await route.continue_()
 
         await self.page.route("**/*", handler)
