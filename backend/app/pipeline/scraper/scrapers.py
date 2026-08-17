@@ -103,7 +103,7 @@ async def _detect_and_solve_bot(
     url: str,
     domain: str,
     config: ScraperConfig,
-    proxy_password: str | None = None,
+    proxy_uri: str | None = None,
     start_time: float,
     retry_attempt: int,
     attempt: int = 0,
@@ -118,14 +118,14 @@ async def _detect_and_solve_bot(
 
     # Wait for challenge elements to render
     await asyncio.sleep(2)
-    challenges = await solve_challenges(page, url=url, domain=domain, proxy_password=proxy_password)
+    challenges = await solve_challenges(page, url=url, domain=domain, proxy_uri=proxy_uri)
 
     return challenges + await _detect_and_solve_bot(
         page,
         url=url,
         domain=domain,
         config=config,
-        proxy_password=proxy_password,
+        proxy_uri=proxy_uri,
         start_time=start_time,
         retry_attempt=retry_attempt,
         attempt=attempt + 1,
@@ -249,18 +249,22 @@ async def scrape_md(
         # Bot detection: only invoke solvers when explicitly enabled (final retry).
         # First attempts skip solvers and just rotate IPs.
         if config.solve_challenges:
-            proxy = browser.proxy if isinstance(browser, CamoufoxBrowser) else None
-            proxy_password = (
-                build_sticky_proxy(proxy, config.proxy_session_id)["password"]
-                if proxy is not None and config.proxy_session_id
-                else None
-            )
+            proxy_uri: str | None = None
+            if (
+                isinstance(browser, CamoufoxBrowser)
+                and config.proxy_session_id
+                and (browser.mobile_proxy or browser.proxy)
+            ):
+                active_proxy = browser.mobile_proxy if config.use_mobile else browser.proxy
+                sticky = build_sticky_proxy(active_proxy, config.proxy_session_id)
+                host = sticky["server"].split("://", 1)[-1]  # strip scheme → host:port
+                proxy_uri = f"{sticky['username']}:{sticky['password']}@{host}"
             challenges = await _detect_and_solve_bot(
                 page,
                 url=url,
                 domain=domain,
                 config=config,
-                proxy_password=proxy_password,
+                proxy_uri=proxy_uri,
                 start_time=start_time,
                 retry_attempt=retry_attempt,
             )

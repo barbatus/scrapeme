@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ..helpers import PageSession
 
-from .settings import get_proxy_pwd, get_proxy_username
 from .twocaptcha_client import async_solve_datadome
 
 logger = logging.getLogger(__name__)
@@ -33,7 +32,7 @@ async def _extract_captcha_url(page: PageSession) -> str | None:
     return None
 
 
-async def solve_datadome_challenge(page: PageSession, *, domain: str, proxy_password: str | None = None) -> None:
+async def solve_datadome_challenge(page: PageSession, *, domain: str, proxy_uri: str | None = None) -> None:
     """Detect and solve a DataDome challenge in the browser.
 
     1. Detect DataDome challenge on the camoufox page
@@ -54,7 +53,7 @@ async def solve_datadome_challenge(page: PageSession, *, domain: str, proxy_pass
         logger.warning(f"datadome_solver.ip_banned domain={domain}")
         return
 
-    if not get_proxy_username() or not get_proxy_pwd():
+    if not proxy_uri:
         logger.warning(f"datadome_solver.no_proxy domain={domain}")
         return
 
@@ -67,8 +66,7 @@ async def solve_datadome_challenge(page: PageSession, *, domain: str, proxy_pass
         captcha_url=captcha_url,
         page_url=page_url,
         user_agent=browser_ua,
-        proxy_username=get_proxy_username(),
-        proxy_password=proxy_password or get_proxy_pwd(),
+        proxy_uri=proxy_uri,
     )
 
     if not result:

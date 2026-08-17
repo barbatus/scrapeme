@@ -60,7 +60,7 @@ async def solve_challenges(
     *,
     url: str,
     domain: str,
-    proxy_password: str | None = None,
+    proxy_uri: str | None = None,
 ) -> list[ChallengeResult]:
     """Run all challenge solvers and return results for each detected challenge."""
 
@@ -77,7 +77,7 @@ async def solve_challenges(
         (
             ChallengeType.DATADOME,
             lambda: is_datadome_challenge(page),
-            lambda: solve_datadome_challenge(page, domain=domain, proxy_password=proxy_password),
+            lambda: solve_datadome_challenge(page, domain=domain, proxy_uri=proxy_uri),
             lambda: is_datadome_challenge(page),
             ChallengeProvider.TWOCAPTCHA,
         ),

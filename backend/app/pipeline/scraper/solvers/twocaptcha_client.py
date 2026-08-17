@@ -17,16 +17,16 @@ def solve_datadome(
     captcha_url: str,
     page_url: str,
     user_agent: str,
-    proxy_username: str,
-    proxy_password: str,
+    proxy_uri: str,
 ) -> dict[str, Any] | None:
-    """Solve a DataDome challenge via 2Captcha."""
+    """Solve a DataDome challenge via 2Captcha.
+
+    ``proxy_uri`` (user:pass@host:port) should be the same proxy the browser used to load the
+    challenge — DataDome solutions are IP-bound.
+    """
     solver = TwoCaptcha(get_captcha_token(), defaultTimeout=120, pollingInterval=5)
 
-    proxy = {
-        "type": "HTTP",
-        "uri": f"{proxy_username}:{proxy_password}@core-residential.evomi.com:1000",
-    }
+    proxy = {"type": "HTTP", "uri": proxy_uri}
 
     try:
         result = solver.datadome(
