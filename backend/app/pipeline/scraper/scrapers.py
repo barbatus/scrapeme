@@ -255,7 +255,9 @@ async def scrape_md(
                 and config.proxy_session_id
                 and (browser.mobile_proxy or browser.proxy)
             ):
-                active_proxy = browser.mobile_proxy if config.use_mobile else browser.proxy
+                active_proxy = (
+                    browser.mobile_proxy if (config.use_mobile and browser.mobile_proxy) else browser.proxy
+                ) or browser.mobile_proxy
                 sticky = build_sticky_proxy(active_proxy, config.proxy_session_id)
                 host = sticky["server"].split("://", 1)[-1]  # strip scheme → host:port
                 proxy_uri = f"{sticky['username']}:{sticky['password']}@{host}"
