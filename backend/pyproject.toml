@@ -68,6 +68,7 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "app/tests/**/*.py" = ["S101"]
+"tests/**/*.py" = ["S101", "S110"]  # asserts and swallowed cleanup errors are normal in tests
 
 [tool.mypy]
 python_version = "3.12"

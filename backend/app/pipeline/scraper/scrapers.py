@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import logging
 import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 import hrequests
 from markdownify import markdownify as md
+from playwright.async_api import Download
+from playwright.async_api import Error as PlaywrightError
 
 from .browsers.camoufox_browser import CamoufoxBrowser, build_sticky_proxy
 from .browsers.get_session import BrowserSession
@@ -32,6 +36,7 @@ from .solvers import (
     detect_bot,
     solve_challenges,
 )
+from .solvers.detectors import CHECK_BOT_RE, MIN_CONTENT_LENGTH
 from .solvers.settings import configure as configure_solvers
 
 logger = logging.getLogger(__name__)
@@ -162,6 +167,89 @@ def _apply_solver_settings(settings: SolverSettings) -> None:
     )
 
 
+class DownloadCapture:
+    """Captures a file the navigation turned into a download."""
+
+    def __init__(self, page: BrowserPageSession) -> None:
+        self._done = asyncio.Event()
+        self._content: str | None = None
+        page.page.on("download", self._on_download)
+
+    async def _on_download(self, download: Download) -> None:
+        try:
+            path = await download.path()
+            if path:
+                self._content = Path(path).read_text(encoding="utf-8", errors="replace")
+        finally:
+            self._done.set()
+
+    async def wait(self, timeout: float) -> str | None:
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self._done.wait(), timeout)
+        return self._content
+
+
+async def _finish(
+    page: BrowserPageSession,
+    browser: BrowserSession,
+    config: ScraperConfig,
+    *,
+    url: str,
+    html: str,
+    challenges: list[ChallengeResult],
+    start_time: float,
+    retry_attempt: int,
+    on_validate: Callable[[str], None] | None,
+) -> ScrapeResultBrowser:
+    """Validate the fetched content, capture session state, release the page and build the result."""
+    convert = config.markdown_fn or html_to_markdown
+    markdown = convert(html)
+
+    if len(markdown) < config.min_markdown_length:
+        raise _bot_detected_exception(
+            config,
+            f"short markdown ({len(markdown)} chars)",
+            start_time,
+            retry_attempt,
+        )
+    # Soft blocks render the site shell around an error message, which only the converted content exposes.
+    if wall := CHECK_BOT_RE.search(markdown[:MIN_CONTENT_LENGTH]):
+        raise _bot_detected_exception(config, f"bot wall in content: {wall.group(0)!r}", start_time, retry_attempt)
+
+    duration = round(monotonic() - start_time, 2)
+
+    if on_validate:
+        on_validate(markdown)
+
+    try:
+        browser_state = await page.context.storage_state()
+    except Exception:
+        browser_state = None
+    await page.flush_traffic()
+    traffic_bytes = page.traffic_bytes
+    await browser.async_release_page(page)
+
+    logger.info("scrape.success", extra={"url": url, "duration_sec": duration})
+
+    return ScrapeResultBrowser(
+        url=url,
+        original_url=config.url,
+        markdown=markdown,
+        html=html,
+        stats=ScrapeStats(
+            duration_sec=duration,
+            proxy_used=config.use_proxy,
+            attempts=retry_attempt,
+            headless_used=config.use_headless,
+            cdp_used=config.use_cdp,
+            traffic_bytes=traffic_bytes,
+            proxy_session_id=config.proxy_session_id,
+            challenges=challenges,
+        ),
+        browser_state=browser_state,
+    )
+
+
 async def scrape_md(
     *,
     config: ScraperConfig,
@@ -207,21 +295,18 @@ async def scrape_md(
             use_proxy=config.use_proxy,
             use_mobile=config.use_mobile,
             proxy_session_id=config.proxy_session_id,
+            accept_downloads=True,
         )
         if config.extra_headers:
             await page.page.set_extra_http_headers(config.extra_headers)
-        if (
-            config.block_images
-            or config.block_styles
-            or config.block_media
-            or config.block_scripts
-            or config.extra_blocked_hosts
-        ):
+        block_styles = config.block_styles and not config.solve_challenges
+        block_scripts = config.block_scripts and not config.solve_challenges
+        if config.block_images or block_styles or config.block_media or block_scripts or config.extra_blocked_hosts:
             await page.install_resource_blocking(
                 block_images=config.block_images,
-                block_styles=config.block_styles,
+                block_styles=block_styles,
                 block_media=config.block_media,
-                block_scripts=config.block_scripts,
+                block_scripts=block_scripts,
                 extra_blocked_hosts=config.extra_blocked_hosts,
             )
         try:
@@ -230,14 +315,29 @@ async def scrape_md(
         except Exception:
             logger.debug("scrape.consent_cookies_skipped", extra={"url": config.url})
 
-        await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
-        if page.status_code is not None and page.status_code >= 400 and page.status_code != 401:
+        download = DownloadCapture(page)
+        try:
+            await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
+        except PlaywrightError:
+            # A response served as a download (e.g. an RSS feed) makes goto raise while the file still lands.
+            downloaded = await download.wait(timeout=10)
+            if downloaded is None:
+                raise
+            return await _finish(
+                page,
+                browser,
+                config,
+                url=config.url,
+                html=downloaded,
+                challenges=[],
+                start_time=start_time,
+                retry_attempt=retry_attempt,
+                on_validate=on_validate,
+            )
+        # 401/403 are how bot walls serve their challenge page
+        if page.status_code is not None and page.status_code >= 400 and page.status_code not in (401, 403):
             if page.status_code == 429:
                 raise RateLimitException(config.url, page.status_code)
-            if page.status_code == 403:
-                raise _bot_detected_exception(
-                    config, f"HTTP {page.status_code} on {config.url}", start_time, retry_attempt
-                )
             raise ScraperException(f"HTTP {page.status_code} on {config.url}")
         await asyncio.sleep(config.wait_dom_sec)
 
@@ -277,48 +377,16 @@ async def scrape_md(
             challenges = []
 
         url, domain, html = await _extract_page_content(page)
-        convert = config.markdown_fn or html_to_markdown
-        markdown = convert(html)
-
-        if len(markdown) < config.min_markdown_length:
-            raise _bot_detected_exception(
-                config,
-                f"short markdown ({len(markdown)} chars)",
-                start_time,
-                retry_attempt,
-            )
-
-        duration = round(monotonic() - start_time, 2)
-
-        if on_validate:
-            on_validate(markdown)
-
-        try:
-            browser_state = await page.context.storage_state()
-        except Exception:
-            browser_state = None
-        await page.flush_traffic()
-        traffic_bytes = page.traffic_bytes
-        await browser.async_release_page(page)
-
-        logger.info("scrape.success", extra={"url": url, "duration_sec": duration})
-
-        return ScrapeResultBrowser(
+        return await _finish(
+            page,
+            browser,
+            config,
             url=url,
-            original_url=config.url,
-            markdown=markdown,
             html=html,
-            stats=ScrapeStats(
-                duration_sec=duration,
-                proxy_used=config.use_proxy,
-                attempts=retry_attempt,
-                headless_used=config.use_headless,
-                cdp_used=config.use_cdp,
-                traffic_bytes=traffic_bytes,
-                proxy_session_id=config.proxy_session_id,
-                challenges=challenges,
-            ),
-            browser_state=browser_state,
+            challenges=challenges,
+            start_time=start_time,
+            retry_attempt=retry_attempt,
+            on_validate=on_validate,
         )
 
     except Exception as e:
@@ -383,7 +451,6 @@ async def scrape_md(
                 proxy_session_id=_gen_session_id(),
                 proxy_attempts=config.proxy_attempts + 1,
                 solve_challenges=enable_solve,
-                block_scripts=False if enable_solve else config.block_scripts,
             )
         else:
             # Exhausted proxy attempts — give up.

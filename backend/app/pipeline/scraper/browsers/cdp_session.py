@@ -72,6 +72,7 @@ class CDPBrowserPool:
         *,
         use_proxy: bool = False,
         use_mobile: bool = False,
+        accept_downloads: bool = False,
         proxy_session_id: str | None = None,
     ) -> BrowserPageSession:
         ctx = await self._pool.get()

@@ -45,6 +45,7 @@ CHECK_BOT_RE: re.Pattern[str] = re.compile(
         r"|verify\s+you\s+are\s+human"
         r"|pardon\s+our\s+interruption"
         r"|press\s+(?:and|&)\s+hold"
+        r"|something\s+went\s+wrong\s+while\s+loading"
         # Spanish
         r"|tráfico\s+inusual"
         r"|actividad\s+inusual"
@@ -112,10 +113,16 @@ async def detect_captcha(page: PageSession) -> str | None:
 
 
 async def detect_press_and_hold(page: PageSession) -> Element | None:
-    """Check if the page has a press-and-hold / PerimeterX bot challenge."""
+    """Check if the page shows a press-and-hold / PerimeterX bot challenge."""
     px = await page.find_all("#px-captcha")
     if px:
-        return px[0]
+        try:
+            box = await page.page.locator("#px-captcha").first.bounding_box(timeout=1_000)
+        except Exception:
+            box = None
+        if box and box["height"] > 0:
+            return px[0]
+        return None
     # Check for iframe-based challenge by URL (language-independent)
     # then fall back to title in known languages.
     for el in await page.find_all("iframe"):

@@ -85,7 +85,7 @@ async def solve_challenges(
             ChallengeType.PRESS_AND_HOLD,
             lambda: detect_press_and_hold(page),
             lambda: solve_press_and_hold(page, domain=domain),
-            lambda: detect_press_and_hold(page),
+            lambda: detect_bot(page),
             None,
         ),
     ]:
