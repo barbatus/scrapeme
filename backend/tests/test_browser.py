@@ -280,10 +280,8 @@ class TestManyContexts:
         finally:
             browser.close()
 
-        loads = sum(
-            len(UBO_BACKGROUND_LOAD.findall(p.read_text(errors="replace")))
-            for p in tmp_path.iterdir()
-            if p.name.startswith("moz")
-        )
-        print(f"  uBO background page loads: {loads}")
+        logs = [p for p in tmp_path.iterdir() if p.name.startswith("moz")]
+        loads = sum(len(UBO_BACKGROUND_LOAD.findall(p.read_text(errors="replace"))) for p in logs)
+        print(f"  uBO background page loads: {loads} in {[(p.name, p.stat().st_size) for p in logs]}")
+        assert logs, "Firefox wrote no MOZ_LOG files, so uBO starts cannot be counted"
         assert loads == 1, f"uBO should start exactly once per launch, started {loads} times"

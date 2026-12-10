@@ -47,4 +47,4 @@ jobs:
           echo "CAMOUFOX_PATH=$bin" >> "$GITHUB_ENV"
           echo "CAMOUFOX_VERSION=${{ matrix.version }}" >> "$GITHUB_ENV"
       - run: poetry run python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"
-      - run: poetry run pytest tests/test_browser.py -v -s -k TestManyContexts
+      - run: poetry run pytest tests/test_browser.py -v -s -k "TestBasicScraping or TestManyContexts"
