@@ -9,3 +9,4 @@ deployment
 scripts
 !scripts/patch_camoufox.py
 tests
+!scripts/install-camoufox.sh
