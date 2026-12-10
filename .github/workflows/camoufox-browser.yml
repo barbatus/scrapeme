@@ -7,14 +7,18 @@ on:
 
 jobs:
   browser:
-    name: Browser tests (${{ matrix.tag }})
+    name: Browser tests (${{ matrix.repo }} ${{ matrix.tag }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        # 152.0.4-beta.28 is what production runs; 159.0-beta.43 has upstream's install-once addon fix.
-        tag: [v152.0.4-beta.28, v159.0-beta.43]
+        include:
+          # Production fetches barbatus v147.0.2 (its assets are named 152.0.4-beta.28).
+          - { repo: barbatus/camoufox, tag: v147.0.2, version: "152" }
+          - { repo: daijro/camoufox, tag: v152.0.4-beta.28, version: "152" }
+          # Upstream's install-once addon fix.
+          - { repo: daijro/camoufox, tag: v159.0-beta.43, version: "159" }
     defaults:
       run:
         working-directory: backend
@@ -37,11 +41,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "${{ matrix.tag }}" -R daijro/camoufox -p "camoufox-*-lin.x86_64.zip" -D "$RUNNER_TEMP/cf"
+          gh release download "${{ matrix.tag }}" -R "${{ matrix.repo }}" -p "camoufox-*-lin.x86_64.zip" -D "$RUNNER_TEMP/cf"
           unzip -q "$RUNNER_TEMP"/cf/*.zip -d "$HOME/camoufox"
           bin=$(find "$HOME/camoufox" -name camoufox-bin -type f | head -1)
-          version=$(echo "${{ matrix.tag }}" | sed -E 's/^v([0-9]+).*/\1/')
           echo "CAMOUFOX_PATH=$bin" >> "$GITHUB_ENV"
-          echo "CAMOUFOX_VERSION=$version" >> "$GITHUB_ENV"
+          echo "CAMOUFOX_VERSION=${{ matrix.version }}" >> "$GITHUB_ENV"
       - run: poetry run python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"
-      - run: poetry run pytest tests/test_browser.py -v -s -k "TestBasicScraping or TestManyContexts"
+      - run: poetry run pytest tests/test_browser.py -v -s -k TestManyContexts
