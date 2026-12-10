@@ -25,6 +25,7 @@ jobs:
       PROXY_PWD: dummy
       CAPSOLVER_API_KEY: dummy
       CAPTCHA_TOKEN: dummy
+      CDP_URL: ws://127.0.0.1:9
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
