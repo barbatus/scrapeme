@@ -4,11 +4,10 @@
 FROM python:3.12-slim-bookworm AS builder
 
 ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    CAMOUFOX_VERSION=152
+    PYTHONDONTWRITEBYTECODE=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential libpq-dev \
+    build-essential libpq-dev curl unzip \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir poetry==1.8.4
@@ -19,7 +18,12 @@ COPY pyproject.toml poetry.lock* ./
 RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
-RUN yes | python -m camoufox fetch official/152.0.4-beta.28
+# Upstream camoufox, downloaded directly: `camoufox fetch` would look in barbatus/camoufox first.
+ARG CAMOUFOX_RELEASE=159.0-beta.43
+RUN curl -fsSL -o /tmp/camoufox.zip \
+        "https://github.com/daijro/camoufox/releases/download/v${CAMOUFOX_RELEASE}/camoufox-${CAMOUFOX_RELEASE}-lin.x86_64.zip" \
+    && unzip -q /tmp/camoufox.zip -d /opt/camoufox \
+    && rm /tmp/camoufox.zip
 
 # UBO addon
 RUN python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"
@@ -38,7 +42,8 @@ FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    CAMOUFOX_VERSION=152
+    CAMOUFOX_PATH=/opt/camoufox/camoufox-bin \
+    CAMOUFOX_VERSION=159
 
 # Runtime-only system libs (no build-essential, no curl, no unzip)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -57,7 +62,8 @@ WORKDIR /app
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
-# Copy browser binary + camoufox cache (multiversion store)
+# Browser binary, and the camoufox cache holding the uBO addon
+COPY --from=builder /opt/camoufox /opt/camoufox
 COPY --from=builder /root/.cache /root/.cache
 
 # Copy application code

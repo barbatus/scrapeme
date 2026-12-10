@@ -2,23 +2,12 @@ name: Camoufox browser tests
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ci/camoufox-upstream-stress]
+  pull_request:
 
 jobs:
   browser:
-    name: Browser tests (${{ matrix.repo }} ${{ matrix.tag }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Production fetches barbatus v147.0.2 (its assets are named 152.0.4-beta.28).
-          - { repo: barbatus/camoufox, tag: v147.0.2, version: "152" }
-          - { repo: daijro/camoufox, tag: v152.0.4-beta.28, version: "152" }
-          # Upstream's install-once addon fix.
-          - { repo: daijro/camoufox, tag: v159.0-beta.43, version: "159" }
     defaults:
       run:
         working-directory: backend
@@ -37,14 +26,14 @@ jobs:
           python-version: "3.12"
       - run: pipx install poetry && poetry install --no-interaction --no-root
       - run: poetry run playwright install-deps firefox
-      - name: Download camoufox ${{ matrix.tag }}
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download the camoufox release the Dockerfile pins
         run: |
-          gh release download "${{ matrix.tag }}" -R "${{ matrix.repo }}" -p "camoufox-*-lin.x86_64.zip" -D "$RUNNER_TEMP/cf"
-          unzip -q "$RUNNER_TEMP"/cf/*.zip -d "$HOME/camoufox"
-          bin=$(find "$HOME/camoufox" -name camoufox-bin -type f | head -1)
-          echo "CAMOUFOX_PATH=$bin" >> "$GITHUB_ENV"
-          echo "CAMOUFOX_VERSION=${{ matrix.version }}" >> "$GITHUB_ENV"
+          release=$(sed -n 's/^ARG CAMOUFOX_RELEASE=//p' Dockerfile)
+          curl -fsSL -o "$RUNNER_TEMP/camoufox.zip" \
+            "https://github.com/daijro/camoufox/releases/download/v${release}/camoufox-${release}-lin.x86_64.zip"
+          unzip -q "$RUNNER_TEMP/camoufox.zip" -d "$HOME/camoufox"
+          echo "CAMOUFOX_PATH=$HOME/camoufox/camoufox-bin" >> "$GITHUB_ENV"
+          echo "CAMOUFOX_VERSION=${release%%.*}" >> "$GITHUB_ENV"
       - run: poetry run python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"
+      # Run alone on CI, TestManyContexts has read empty MOZ_LOG output; after TestBasicScraping it counts correctly.
       - run: poetry run pytest tests/test_browser.py -v -s -k "TestBasicScraping or TestManyContexts"
