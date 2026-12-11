@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential libpq-dev curl unzip \
+    build-essential libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir poetry==1.8.4
@@ -19,8 +19,8 @@ RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
 ARG CAMOUFOX_RELEASE=159.0-beta.43
-COPY scripts/install-camoufox.sh /tmp/
-RUN /tmp/install-camoufox.sh ${CAMOUFOX_RELEASE}
+RUN yes | python -m camoufox fetch official/${CAMOUFOX_RELEASE} \
+    && python -c "from camoufox.pkgman import installed_verstr; v = installed_verstr(); print('camoufox installed:', v); assert v == '${CAMOUFOX_RELEASE}'"
 
 # UBO addon
 RUN python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"

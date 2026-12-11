@@ -27,7 +27,7 @@ jobs:
       - run: pipx install poetry && poetry install --no-interaction --no-root
       - run: poetry run playwright install-deps firefox
       - name: Install the camoufox release the Dockerfile pins
-        run: poetry run scripts/install-camoufox.sh "$(sed -n 's/^ARG CAMOUFOX_RELEASE=//p' Dockerfile)"
+        run: yes | poetry run python -m camoufox fetch "official/$(sed -n 's/^ARG CAMOUFOX_RELEASE=//p' Dockerfile)"
       - run: poetry run python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"
       # Run alone on CI, TestManyContexts has read empty MOZ_LOG output; after TestBasicScraping it counts correctly.
       - run: poetry run pytest tests/test_browser.py -v -s -k "TestBasicScraping or TestManyContexts"
