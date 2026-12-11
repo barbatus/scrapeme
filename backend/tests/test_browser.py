@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -217,3 +220,55 @@ class TestBatchScraping:
 
         print(f"\n  Total: {total_ok}/{len(urls)} ok, {total_err} errors")
         assert total_ok >= 25, f"Expected at least 25/30 successes, got {total_ok}"
+
+
+CONTEXTS = 30
+ROUNDS = 3
+
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@pytest.fixture(scope="module")
+def local_site(tmp_path_factory: pytest.TempPathFactory):
+    root = tmp_path_factory.mktemp("site")
+    text = "<p>" + "Many concurrent contexts, each closed after its page loads. " * 10 + "</p>"
+    for i in range(CONTEXTS):
+        (root / f"p{i}.html").write_text(
+            f'<html><head><link rel="stylesheet" href="s{i}.css"></head>'
+            f'<body><h1>Page {i}</h1>{text}<img src="i{i}.png"></body></html>'
+        )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_QuietHandler, directory=str(root)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+class TestManyContexts:
+    @pytest.mark.timeout(400)
+    def test_concurrent_contexts_do_not_hang(self, local_site: str) -> None:
+        """daijro/camoufox#279: page.goto hung after ~20 concurrent contexts with uBO and request interception."""
+        browser = CamoufoxBrowser(use_headless=True)
+        try:
+            for round_num in range(ROUNDS):
+
+                async def scrape_all() -> list[object]:
+                    return await asyncio.gather(
+                        *[
+                            scrape_md(
+                                config=ScraperConfig(url=f"{local_site}/p{i}.html", min_markdown_length=0, timeout=60),
+                                browser=browser,
+                            )
+                            for i in range(CONTEXTS)
+                        ],
+                        return_exceptions=True,
+                    )
+
+                results = browser.execute(asyncio.wait_for(scrape_all(), timeout=120))
+                errors = [r for r in results if isinstance(r, BaseException)]
+                print(f"  Round {round_num + 1}: {CONTEXTS - len(errors)}/{CONTEXTS} ok {errors[:3]}")
+                assert not errors, f"round {round_num + 1}: {len(errors)} of {CONTEXTS} failed: {errors[:3]}"
+        finally:
+            browser.close()

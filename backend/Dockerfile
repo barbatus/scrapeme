@@ -4,8 +4,7 @@
 FROM python:3.12-slim-bookworm AS builder
 
 ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    CAMOUFOX_VERSION=152
+    PYTHONDONTWRITEBYTECODE=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential libpq-dev \
@@ -19,7 +18,9 @@ COPY pyproject.toml poetry.lock* ./
 RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
-RUN yes | python -m camoufox fetch official/152.0.4-beta.28
+ARG CAMOUFOX_RELEASE=159.0-beta.43
+RUN yes | python -m camoufox fetch official/${CAMOUFOX_RELEASE} \
+    && python -c "from camoufox.pkgman import installed_verstr; v = installed_verstr(); print('camoufox installed:', v); assert v == '${CAMOUFOX_RELEASE}'"
 
 # UBO addon
 RUN python -c "from camoufox.addons import maybe_download_addons, DefaultAddons; maybe_download_addons(list(DefaultAddons))"
@@ -37,8 +38,7 @@ RUN python -c "import hrequests; hrequests.firefox.Session()" 2>/dev/null || tru
 FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    CAMOUFOX_VERSION=152
+    PYTHONDONTWRITEBYTECODE=1
 
 # Runtime-only system libs (no build-essential, no curl, no unzip)
 RUN apt-get update && apt-get install -y --no-install-recommends \
