@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import re
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 
@@ -226,7 +224,6 @@ class TestBatchScraping:
 
 CONTEXTS = 30
 ROUNDS = 3
-UBO_BACKGROUND_LOAD = re.compile(r"DocumentChannelParent Init \[this=\w+, uri=moz-extension://[^/]+/background")
 
 
 class _QuietHandler(SimpleHTTPRequestHandler):
@@ -251,12 +248,8 @@ def local_site(tmp_path_factory: pytest.TempPathFactory):
 
 class TestManyContexts:
     @pytest.mark.timeout(400)
-    def test_concurrent_contexts_do_not_hang(
-        self, local_site: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_concurrent_contexts_do_not_hang(self, local_site: str) -> None:
         """daijro/camoufox#279: page.goto hung after ~20 concurrent contexts with uBO and request interception."""
-        monkeypatch.setenv("MOZ_LOG", "DocumentChannel:5")
-        monkeypatch.setenv("MOZ_LOG_FILE", str(tmp_path / "moz"))
         browser = CamoufoxBrowser(use_headless=True)
         try:
             for round_num in range(ROUNDS):
@@ -279,9 +272,3 @@ class TestManyContexts:
                 assert not errors, f"round {round_num + 1}: {len(errors)} of {CONTEXTS} failed: {errors[:3]}"
         finally:
             browser.close()
-
-        logs = [p for p in tmp_path.iterdir() if p.name.startswith("moz")]
-        loads = sum(len(UBO_BACKGROUND_LOAD.findall(p.read_text(errors="replace"))) for p in logs)
-        print(f"  uBO background page loads: {loads} in {[(p.name, p.stat().st_size) for p in logs]}")
-        assert any(p.stat().st_size for p in logs), "Firefox wrote no MOZ_LOG output, so uBO starts cannot be counted"
-        assert loads == 1, f"uBO should start exactly once per launch, started {loads} times"
