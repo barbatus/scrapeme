@@ -28,7 +28,7 @@ setup(
         "playwright",
         "psutil",
         "browserforge>=1.2.4",
-        "camoufox[geoip] @ git+https://github.com/barbatus/camoufox.git@70a21f3a847597f8235645294cb05e6fafdf5975#subdirectory=pythonlib",
+        "camoufox[geoip] @ git+https://github.com/barbatus/camoufox.git@34491417e4fe386c6a0ea88337f158935177cd38#subdirectory=pythonlib",
         "hrequests[all] @ git+https://github.com/barbatus/hrequests.git@main",
         "markdownify",
         "capsolver",
