@@ -131,7 +131,7 @@ variable "scraper_node_selector" {
 
 variable "scrape_min_replicas" {
   type    = number
-  default = 2
+  default = 0
 }
 
 variable "postgres_host_path" {
@@ -268,6 +268,7 @@ module "agents_worker" {
   celery_app         = "app.pipeline.worker:agents_app"
   pool               = "threads"
   concurrency        = 50
+  replicas           = 0 # KEDA scales it up from the agent queue
   queues             = "agent"
   beat_enabled       = false
   config_map_name    = kubernetes_config_map.pipeline_config.metadata[0].name
