@@ -20,3 +20,6 @@ venv/
 *.swp
 *.swo
 .DS_Store
+
+# Local working clone of the Foxbridge fork
+foxbridge/

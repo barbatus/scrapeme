@@ -1,4 +1,18 @@
 # ---------------------------------------------------------------------------
+# Stage 0: build foxbridge — our fork of the CDP-to-Juggler bridge, pinned to a
+# commit. Its own stage so bumping it does not rebuild the Python layers.
+# To change it: work in a clone of the fork, push, and bump FOXBRIDGE_REF.
+# ---------------------------------------------------------------------------
+FROM golang:1.26-bookworm AS foxbridge
+
+ARG FOXBRIDGE_REPO=https://github.com/barbatus/foxbridge.git
+ARG FOXBRIDGE_REF=e8f056313fa94571c10d50e911443b572b1db982
+RUN git init -q /src && cd /src \
+    && git fetch -q --depth 1 ${FOXBRIDGE_REPO} ${FOXBRIDGE_REF} \
+    && git checkout -q FETCH_HEAD \
+    && CGO_ENABLED=0 go build -o /foxbridge ./cmd/foxbridge
+
+# ---------------------------------------------------------------------------
 # Stage 1: install Python deps + download browser binaries
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS builder
@@ -7,7 +21,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential libpq-dev \
+    build-essential libpq-dev curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir poetry==1.8.4
@@ -59,6 +73,9 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy browser binary + camoufox cache (multiversion store)
 COPY --from=builder /root/.cache /root/.cache
+
+# Copy foxbridge binary (CDP-to-Juggler bridge for Camoufox session API)
+COPY --from=foxbridge /foxbridge /usr/local/bin/foxbridge
 
 # Copy application code
 COPY . .

@@ -99,6 +99,30 @@ services:
       redis:
         condition: service_healthy
 
+  worker-session:
+    build: .
+    command: >
+      celery -A app.pipeline.worker:sessions_app worker
+      --pool=threads --concurrency=5
+      -Q browser-session -n session@%h
+      --loglevel=info
+    env_file: .env
+    environment:
+      APP_DB_HOST: postgres
+      RABBITMQ_HOST: rabbitmq
+      REDIS_HOST: redis
+      CDP_SESSION_HOST: worker-session
+      FOXBRIDGE_TOKEN: ${FOXBRIDGE_TOKEN:-dev-foxbridge-token}
+    volumes:
+      - .:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   worker-agent:
     build: .
     command: >
