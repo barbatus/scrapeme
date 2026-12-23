@@ -167,6 +167,9 @@ class CamoufoxBrowser:
         self._engine = _DaemonEngine()
         self._browser: Browser | None = None
         self._scraped_url_count: int = 0
+        self._proxy_recheck_lock = asyncio.Lock()
+        self._proxy_rechecked = False
+        self._proxy_failure: str | None = None
 
         self._engine.start_event.wait()
         asyncio.run_coroutine_threadsafe(self._async_init(), self._engine.loop).result()
@@ -219,6 +222,25 @@ class CamoufoxBrowser:
             with suppress(Exception):
                 await asyncio.to_thread(self._cache.set, key, "1", _PROXY_VALIDATION_TTL_SEC)
         return True
+
+    async def recheck_proxy(self) -> str | None:
+        """Re-checks the proxy past the cache, once per browser; on failure disables it and returns why."""
+        async with self._proxy_recheck_lock:
+            if self._proxy_rechecked or self.proxy is None or self._browser is None:
+                return self._proxy_failure
+            try:
+                await self._check_proxy(self.proxy, self._browser)
+            except Exception as e:
+                logger.warning("camoufox.proxy_recheck_failed: disabling proxy", extra={"error": str(e)})
+                if self._cache is not None:
+                    # Cache has no delete; an empty value reads as not validated.
+                    with suppress(Exception):
+                        await asyncio.to_thread(self._cache.set, _proxy_cache_key(self.proxy), "", 1)
+                self._proxy_failure = str(e)
+                self.proxy = None
+                self.has_proxy = False
+            self._proxy_rechecked = True
+            return self._proxy_failure
 
     @retry(
         stop=stop_after_attempt(3),

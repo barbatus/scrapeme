@@ -43,3 +43,8 @@ class CaptchaSolveException(ScraperException):
 
 class BrowserClosedError(ScraperException):
     """Raised when the underlying browser process is dead/disconnected."""
+
+
+class ProxyUnavailableError(ScraperException):
+    def __init__(self, url: str, reason: str) -> None:
+        super().__init__(f"Proxy unavailable on {url}: {reason}")
