@@ -46,5 +46,5 @@ class BrowserClosedError(ScraperException):
 
 
 class ProxyUnavailableError(ScraperException):
-    def __init__(self, url: str, reason: str) -> None:
-        super().__init__(f"Proxy unavailable on {url}: {reason}")
+    def __init__(self, url: str) -> None:
+        super().__init__(f"Proxy failed its check on {url}")

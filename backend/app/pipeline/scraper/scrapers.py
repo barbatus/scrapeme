@@ -327,9 +327,9 @@ async def scrape_md(
                     config.use_proxy
                     and "<unknown error>" in str(e)
                     and isinstance(browser, CamoufoxBrowser)
-                    and (reason := await browser.recheck_proxy())
+                    and not await browser.revalidate_proxy()
                 ):
-                    raise ProxyUnavailableError(config.url, reason) from e
+                    raise ProxyUnavailableError(config.url) from e
                 raise
             return await _finish(
                 page,

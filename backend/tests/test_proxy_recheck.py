@@ -1,6 +1,5 @@
 """A proxied page load failing with Firefox's opaque error re-checks the proxy and reports it dead."""
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -20,9 +19,7 @@ async def test_dead_proxy_fails_the_page_with_the_check_reason_and_is_dropped() 
         _browser=MagicMock(),
         _cache=MagicMock(),
         _scraped_url_count=0,
-        _proxy_recheck_lock=asyncio.Lock(),
-        _proxy_rechecked=False,
-        _proxy_failure=None,
+        proxy_revalidated=False,
         proxy=Proxy.from_url("http://user:pwd@proxy.test:1000"),
         mobile_proxy=None,
         has_proxy=True,
@@ -39,11 +36,9 @@ async def test_dead_proxy_fails_the_page_with_the_check_reason_and_is_dropped() 
     ):
         with pytest.raises(ProxyUnavailableError) as exc:
             await scrape_md(config=ScraperConfig(url="https://example.com", use_proxy=True), browser=browser)
-        assert await browser.recheck_proxy() == "proxy check returned HTTP 402"
+        assert not await browser.revalidate_proxy()
 
-    assert str(exc.value) == "Proxy unavailable on https://example.com: proxy check returned HTTP 402"
+    assert str(exc.value) == "Proxy failed its check on https://example.com"
     assert check.await_count == 1
     assert browser.proxy is None
-    assert not browser.has_proxy
-    browser._cache.set.assert_called_once()
-    assert browser._cache.set.call_args.args[1:] == ("", 1)
+    browser._cache.get.assert_not_called()
