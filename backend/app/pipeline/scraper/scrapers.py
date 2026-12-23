@@ -322,7 +322,6 @@ async def scrape_md(
             # A response served as a download (e.g. an RSS feed) makes goto raise while the file still lands.
             downloaded = await download.wait(timeout=10)
             if downloaded is None:
-                # Firefox reports a proxy refusing the connection only as "<unknown error>".
                 if (
                     config.use_proxy
                     and "<unknown error>" in str(e)
