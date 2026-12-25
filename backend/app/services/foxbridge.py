@@ -89,15 +89,6 @@ def _start_xvfb(xvfb: str) -> tuple[subprocess.Popen[bytes], str]:
     return proc, f":{display}"
 
 
-def _wait_for_port(port: int, timeout: float) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        with suppress(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
-            return
-        time.sleep(0.5)
-    raise RuntimeError(f"foxbridge did not open port {port} within {timeout}s")
-
-
 class Foxbridge:
     """Wraps the foxbridge subprocess. One per worker process."""
 
@@ -147,8 +138,16 @@ class Foxbridge:
             },
         )
         threading.Thread(target=self._drain_output, daemon=True).start()
-        _wait_for_port(FOXBRIDGE_PORT, timeout=60)
+        self.wait_for_port(timeout=60)
         logger.info(f"foxbridge.ready port={FOXBRIDGE_PORT}")
+
+    def wait_for_port(self, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with suppress(OSError), socket.create_connection(("127.0.0.1", FOXBRIDGE_PORT), timeout=1):
+                return
+            time.sleep(0.5)
+        raise RuntimeError(f"foxbridge did not open port {FOXBRIDGE_PORT} within {timeout}s")
 
     def _drain_output(self) -> None:
         proc = self._proc
