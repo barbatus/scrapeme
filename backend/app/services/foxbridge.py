@@ -3,17 +3,10 @@
 Foxbridge (our fork, in backend/foxbridge) is a Go binary that spawns Camoufox
 over Juggler and exposes a CDP WebSocket. One Foxbridge runs per session worker.
 
-Each browser session gets its own browser context (separate cookies, storage
-and cache). Clients reach it through a context-scoped endpoint,
-/devtools/context/<browserContextId>, which Foxbridge confines to that context.
-The unscoped browser endpoint is only used here, from inside the worker.
-
 Camoufox is configured as its own launcher does it, so sessions look like the
 scraper's browsers: the browser-level fingerprint, fonts and addons come from
-camoufox.utils.launch_options at start, and every context gets its own
-identity (user agent, screen, WebGL, fonts, noise seeds, timezone) as
-AsyncNewContext would give it. Like the scraper on Linux, Camoufox runs headed
-on a virtual X display (Xvfb) rather than in headless mode.
+camoufox.utils.launch_options at start. Like the scraper on Linux, Camoufox
+runs headed on a virtual X display (Xvfb) rather than in headless mode.
 """
 
 from __future__ import annotations
@@ -30,10 +23,8 @@ import time
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
 
 from browserforge.fingerprints import Screen
-from websockets.sync.client import connect
 
 from app.settings import settings
 
@@ -187,84 +178,3 @@ def get_foxbridge() -> Foxbridge:
         if not _instance.alive:
             _instance.start()  # a restart reuses the running Xvfb
         return _instance
-
-
-def _admin_call(method: str, params: dict[str, Any] | None = None, timeout: float = 30) -> dict[str, Any]:
-    """Send one browser-level CDP command over the unscoped local endpoint."""
-    get_foxbridge()
-    with connect(
-        f"ws://127.0.0.1:{FOXBRIDGE_PORT}/devtools/browser/foxbridge",
-        additional_headers={"Authorization": f"Bearer {settings.foxbridge_token}"},
-        open_timeout=timeout,
-        max_size=None,
-    ) as ws:
-        ws.send(json.dumps({"id": 1, "method": method, "params": params or {}}))
-        while True:
-            msg = json.loads(ws.recv(timeout=timeout))
-            if msg.get("id") == 1:
-                if "error" in msg:
-                    raise RuntimeError(f"CDP error on {method}: {msg['error']}")
-                result: dict[str, Any] = msg.get("result", {})
-                return result
-
-
-# Playwright context option → Foxbridge createBrowserContext identity field.
-_IDENTITY_FIELDS = {"user_agent": "userAgent", "locale": "locale", "timezone_id": "timezoneId"}
-
-
-def context_identity(proxy_url: str | None) -> dict[str, Any]:
-    """A fresh per-context fingerprint, as camoufox's AsyncNewContext makes one.
-
-    With a proxy, the WebRTC IP and timezone follow the proxy's exit IP.
-    """
-    from camoufox.fingerprints import generate_context_fingerprint
-    from camoufox.sync_api import _resolve_proxy_geo
-
-    geo: dict[str, str | None] = {}
-    if proxy_url:
-        parts = urlsplit(proxy_url)
-        geo = _resolve_proxy_geo({
-            "server": f"{parts.scheme}://{parts.hostname}:{parts.port}",
-            "username": unquote(parts.username or ""),
-            "password": unquote(parts.password or ""),
-        })
-    fp = generate_context_fingerprint(os=FINGERPRINT_OS, webrtc_ip=geo.get("ip"))
-    options = {**fp["context_options"]}
-    if geo.get("timezone"):
-        options["timezone_id"] = geo["timezone"]
-
-    identity: dict[str, Any] = {"initScripts": [fp["init_script"]]}
-    for key, value in options.items():
-        if key in _IDENTITY_FIELDS:
-            identity[_IDENTITY_FIELDS[key]] = value
-        elif key == "viewport":
-            identity["viewport"] = {**identity.get("viewport", {}), **value}
-        elif key == "device_scale_factor":
-            identity.setdefault("viewport", {})["deviceScaleFactor"] = value
-        else:
-            logger.warning(f"foxbridge.unsupported_context_option {key}")
-    return identity
-
-
-def create_context(url: str | None = None, proxy_url: str | None = None) -> str:
-    """Create an isolated browser context with its own fingerprint and one tab.
-
-    proxy_url ("http://user:pass@host:port") routes all of the context's
-    traffic through that proxy.
-    """
-    params = context_identity(proxy_url)
-    if proxy_url:
-        params["proxyServer"] = proxy_url
-    context_id: str = _admin_call("Target.createBrowserContext", params)["browserContextId"]
-    _admin_call("Target.createTarget", {"url": url or "about:blank", "browserContextId": context_id})
-    return context_id
-
-
-def dispose_context(context_id: str) -> None:
-    """Close the context's tabs and delete its cookies and storage."""
-    _admin_call("Target.disposeBrowserContext", {"browserContextId": context_id})
-
-
-def context_ws_path(context_id: str) -> str:
-    """Path of the CDP endpoint confined to one context."""
-    return f"/devtools/context/{context_id}"

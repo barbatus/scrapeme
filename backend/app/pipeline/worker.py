@@ -89,7 +89,7 @@ scraper_app.conf.update(
 # Browser-session worker: holds long-lived Camoufox/Foxbridge tabs on behalf
 # of remote clients. Threads pool (one thread per live session), separate queue
 # so it does not contend with the prefork scrape worker.
-sessions_app = Celery("sessions", include=["app.pipeline.browser_session_task"])
+sessions_app = Celery("sessions", include=["app.browser.browser_session_task"])
 sessions_app.config_from_object(_COMMON_CONFIG)
 sessions_app.conf.update(
     task_queues=[SESSION_QUEUE],
@@ -100,7 +100,7 @@ sessions_app.conf.update(
     worker_concurrency=int(os.environ.get("SESSION_WORKER_CONCURRENCY", "5")),
     worker_prefetch_multiplier=1,
     task_routes={
-        "app.pipeline.browser_session_task.open_browser_session": {
+        "app.browser.browser_session_task.open_browser_session": {
             "queue": "browser-session",
         },
     },

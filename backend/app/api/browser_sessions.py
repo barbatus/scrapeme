@@ -54,7 +54,7 @@ async def create_session(req: CreateSessionRequest) -> CreateSessionResponse:
     token = secrets.token_urlsafe(32)
     await session_registry.create(session_id, token)
     sessions_app.send_task(
-        "app.pipeline.browser_session_task.open_browser_session",
+        "app.browser.browser_session_task.open_browser_session",
         kwargs={
             "session_id": session_id,
             "url": req.url,
