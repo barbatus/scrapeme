@@ -71,9 +71,9 @@ def _start_xvfb(xvfb: str) -> tuple[subprocess.Popen[bytes], str]:
             xvfb, "-displayfd", str(write_fd),
             "-screen", "0", "1920x1080x24",  # fits every fingerprint's screen
             "-nolisten", "tcp",
-            # Without X shared memory Firefox sends frames over the socket. It is
-            # not needed for correctness, and Rosetta (amd64 images on Apple
-            # Silicon) crashes Firefox when it is on.
+            # Turns off X shared memory. Firefox crashes with it under Rosetta
+            # (amd64 images on Apple Silicon); without it, frames go over the
+            # X socket instead, with the same result.
             "-extension", "MIT-SHM",
         ],
         pass_fds=(write_fd,),
