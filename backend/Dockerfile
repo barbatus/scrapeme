@@ -1,7 +1,6 @@
 # ---------------------------------------------------------------------------
 # Stage 0: build foxbridge — our fork of the CDP-to-Juggler bridge, pinned to a
-# commit. Its own stage so bumping it does not rebuild the Python layers.
-# To change it: work in a clone of the fork, push, and bump FOXBRIDGE_REF.
+# commit.
 # ---------------------------------------------------------------------------
 FROM golang:1.26-bookworm AS foxbridge
 
