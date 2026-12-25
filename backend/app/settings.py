@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     cdp_url: str  # CDP WebSocket endpoint
     scrape_task_timeout_sec: int = 180
 
+    # Browser sessions
+    foxbridge_token: str = ""  # shared by session workers (Foxbridge) and the gateway
+    browser_virtual_display: bool = True  # session browsers run headed on Xvfb (headless if False)
+
     # FingerprintJS Pro (bot detection testing)
     fpjs_public_key: str = ""
     fpjs_secret_key: str = ""

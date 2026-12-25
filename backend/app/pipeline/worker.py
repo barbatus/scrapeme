@@ -39,6 +39,7 @@ _COMMON_CONFIG: dict[str, object] = {
 _scrape_exchange = Exchange("scrape", type="direct")
 _agent_exchange = Exchange("agent", type="direct")
 _admin_exchange = Exchange("admin", type="direct")
+_session_exchange = Exchange("browser-session", type="direct")
 
 SCRAPE_QUEUE = Queue(
     "scrape",
@@ -56,6 +57,12 @@ ADMIN_QUEUE = Queue(
     "admin",
     exchange=_admin_exchange,
     routing_key="admin",
+    queue_arguments={"x-max-priority": 100},
+)
+SESSION_QUEUE = Queue(
+    "browser-session",
+    exchange=_session_exchange,
+    routing_key="browser-session",
     queue_arguments={"x-max-priority": 100},
 )
 
@@ -76,6 +83,28 @@ scraper_app.conf.update(
     },
     broker_connection_retry_on_startup=True,
     visibility_timeout=settings.scrape_task_timeout_sec,
+)
+
+
+# Browser-session worker: holds long-lived Camoufox/Foxbridge tabs on behalf
+# of remote clients. Threads pool (one thread per live session), separate queue
+# so it does not contend with the prefork scrape worker.
+sessions_app = Celery("sessions", include=["app.browser.browser_session_task"])
+sessions_app.config_from_object(_COMMON_CONFIG)
+sessions_app.conf.update(
+    task_queues=[SESSION_QUEUE],
+    task_default_queue="browser-session",
+    task_default_exchange="browser-session",
+    task_default_routing_key="browser-session",
+    worker_pool="threads",
+    worker_concurrency=int(os.environ.get("SESSION_WORKER_CONCURRENCY", "5")),
+    worker_prefetch_multiplier=1,
+    task_routes={
+        "app.browser.browser_session_task.open_browser_session": {
+            "queue": "browser-session",
+        },
+    },
+    broker_connection_retry_on_startup=True,
 )
 
 
