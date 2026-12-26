@@ -6,7 +6,7 @@
         await browser.click(ref=page["elements"][0]["ref"])
         await browser.type("hello")
 
-Each method is one or two CDP commands; `send` gives raw CDP for anything else.
+Each method is one or two CDP commands.
 Standalone on purpose (only needs `websockets`), so it can be copied into an
 agent or app that lives outside this backend.
 """
@@ -32,7 +32,7 @@ class BrowserClient:
         self._ids = itertools.count(1)
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._event_waiters: dict[str, list[asyncio.Future[dict[str, Any]]]] = {}
-        self._reader = asyncio.create_task(self._read())
+        self._reader = asyncio.create_task(self._read_cdp())
         self._page_session = ""
 
     @classmethod
@@ -40,11 +40,13 @@ class BrowserClient:
         ws = await connect(ws_url, additional_headers={"Authorization": f"Bearer {token}"}, max_size=None)
         self = cls(ws)
         try:
-            targets = (await self.send("Target.getTargets", page=False))["targetInfos"]
+            targets = (await self._send_cdp("Target.getTargets", page=False))["targetInfos"]
             target_id = next(t["targetId"] for t in targets if t["type"] == "page")
-            attached = await self.send("Target.attachToTarget", {"targetId": target_id, "flatten": True}, page=False)
+            attached = await self._send_cdp(
+                "Target.attachToTarget", {"targetId": target_id, "flatten": True}, page=False
+            )
             self._page_session = attached["sessionId"]
-            await self.send("Page.enable")
+            await self._send_cdp("Page.enable")
         except BaseException:
             await self.close()
             raise
@@ -60,14 +62,12 @@ class BrowserClient:
         self._reader.cancel()
         await self._ws.close()
 
-    # -- agent API ---------------------------------------------------------
-
     async def goto(self, url: str, timeout: float = 30) -> None:
         """Navigate and wait for the page's load event."""
         # Juggler needs the frame id; getFrameTree also waits for a fresh tab to have one.
-        frame_id = (await self.send("Page.getFrameTree"))["frameTree"]["frame"]["id"]
-        loaded = self._wait_for_event("Page.loadEventFired")
-        await self.send("Page.navigate", {"url": url, "frameId": frame_id}, timeout=timeout)
+        frame_id = (await self._send_cdp("Page.getFrameTree"))["frameTree"]["frame"]["id"]
+        loaded = self._wait_for_event_cdp("Page.loadEventFired")
+        await self._send_cdp("Page.navigate", {"url": url, "frameId": frame_id}, timeout=timeout)
         await asyncio.wait_for(loaded, timeout)
 
     async def snapshot(self, screenshot: bool = False) -> dict[str, Any]:
@@ -77,30 +77,28 @@ class BrowserClient:
         viewport box. With screenshot=True, `screenshot` is a base64 JPEG of
         the same viewport.
         """
-        return await self.send("Foxbridge.getSnapshot", {"screenshot": screenshot})
+        return await self._send_cdp("Foxbridge.getSnapshot", {"screenshot": screenshot})
 
     async def click(self, ref: int | None = None, x: float | None = None, y: float | None = None) -> None:
         """Click an element from the last snapshot, or a viewport coordinate."""
         params: dict[str, Any] = {"ref": ref} if ref is not None else {"x": x, "y": y}
-        await self.send("Foxbridge.click", params)
+        await self._send_cdp("Foxbridge.click", params)
 
     async def type(self, text: str) -> None:
         """Type into the focused element (click it first)."""
-        await self.send("Input.insertText", {"text": text})
+        await self._send_cdp("Input.insertText", {"text": text})
 
     async def screenshot(self) -> bytes:
         """JPEG of the current viewport."""
         return base64.b64decode((await self.snapshot(screenshot=True))["screenshot"])
 
     async def evaluate(self, expression: str) -> Any:
-        result = await self.send("Runtime.evaluate", {"expression": expression, "returnByValue": True})
+        result = await self._send_cdp("Runtime.evaluate", {"expression": expression, "returnByValue": True})
         if "exceptionDetails" in result:
             raise CDPError(f"evaluate failed: {result['exceptionDetails']}")
         return result.get("result", {}).get("value")
 
-    # -- CDP ---------------------------------------------------------------
-
-    async def send(
+    async def _send_cdp(
         self, method: str, params: dict[str, Any] | None = None, *, timeout: float = 30, page: bool = True
     ) -> dict[str, Any]:
         """Send a raw CDP command (to the page by default) and return its result."""
@@ -116,12 +114,12 @@ class BrowserClient:
         finally:
             self._pending.pop(msg_id, None)
 
-    def _wait_for_event(self, method: str) -> asyncio.Future[dict[str, Any]]:
+    def _wait_for_event_cdp(self, method: str) -> asyncio.Future[dict[str, Any]]:
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._event_waiters.setdefault(method, []).append(future)
         return future
 
-    async def _read(self) -> None:
+    async def _read_cdp(self) -> None:
         error: BaseException = CDPError("connection closed")
         try:
             async for raw in self._ws:
