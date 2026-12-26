@@ -43,6 +43,7 @@ class Settings(BaseSettings):
 
     # Browser sessions
     foxbridge_token: str = ""  # shared by session workers (Foxbridge) and the gateway
+    gateway_public_url: str = "ws://localhost:9223"  # where clients reach the CDP gateway
     browser_virtual_display: bool = True  # session browsers run headed on Xvfb (headless if False)
 
     # FingerprintJS Pro (bot detection testing)
