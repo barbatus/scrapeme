@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import make_asgi_app
 
+from app.api.browser_sessions import router as browser_sessions_router
 from app.api.router import router
 from app.settings import settings
 
@@ -71,6 +72,7 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api")
+app.include_router(browser_sessions_router, prefix="/api")
 
 
 @app.get("/healthz")
