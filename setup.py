@@ -10,6 +10,7 @@ setup(
     name="scrapeme-scraper",
     version="0.1.0",
     description="Web scraper with Camoufox browser, bot detection, and challenge solving",
+    license="MIT",
     python_requires=">=3.12",
     packages=[
         "scrapeme_scraper",

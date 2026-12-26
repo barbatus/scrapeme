@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from playwright.async_api import StorageState
 from .browsers.page_session import BrowserPageSession
 from .consent_cookies import CONSENT_COOKIES
-from .exceptions import BotDetectedException, RateLimitException, ScraperException
+from .exceptions import BotDetectedException, ProxyUnavailableError, RateLimitException, ScraperException
 from .helpers import ScrapeStats
 from .solvers import (
     ChallengeResult,
@@ -318,10 +318,17 @@ async def scrape_md(
         download = DownloadCapture(page)
         try:
             await page.goto(config.url, wait_until="domcontentloaded", timeout=config.timeout * 1000)
-        except PlaywrightError:
+        except PlaywrightError as e:
             # A response served as a download (e.g. an RSS feed) makes goto raise while the file still lands.
             downloaded = await download.wait(timeout=10)
             if downloaded is None:
+                if (
+                    config.use_proxy
+                    and "<unknown error>" in str(e)
+                    and isinstance(browser, CamoufoxBrowser)
+                    and not await browser.revalidate_proxy()
+                ):
+                    raise ProxyUnavailableError(config.url) from e
                 raise
             return await _finish(
                 page,
@@ -418,7 +425,9 @@ async def scrape_md(
         is_bot_detected = isinstance(e, BotDetectedException)
         if not is_bot_detected:
             # Non-bot error (timeout, navigation, etc.): retry once with the same config.
-            if last_exception is not None and not isinstance(last_exception, BotDetectedException):
+            if isinstance(e, ProxyUnavailableError) or (
+                last_exception is not None and not isinstance(last_exception, BotDetectedException)
+            ):
                 raise
             logger.warning(
                 "scrape.retry_non_bot",

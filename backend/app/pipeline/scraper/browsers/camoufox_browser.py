@@ -167,6 +167,7 @@ class CamoufoxBrowser:
         self._engine = _DaemonEngine()
         self._browser: Browser | None = None
         self._scraped_url_count: int = 0
+        self.proxy_revalidated = False
 
         self._engine.start_event.wait()
         asyncio.run_coroutine_threadsafe(self._async_init(), self._engine.loop).result()
@@ -197,13 +198,13 @@ class CamoufoxBrowser:
             extra_http_headers={"accept-encoding": "identity"},
         )
 
-    async def _validate_proxy(self, proxy: Proxy) -> bool:
+    async def _validate_proxy(self, proxy: Proxy, use_cache: bool = True) -> bool:
         """Issue a quick request through the proxy to confirm creds work."""
         if not self._browser:
             return False
 
         key = _proxy_cache_key(proxy)
-        if self._cache is not None:
+        if use_cache and self._cache is not None:
             with suppress(Exception):
                 if await asyncio.to_thread(self._cache.get, key):
                     return True
@@ -219,6 +220,15 @@ class CamoufoxBrowser:
             with suppress(Exception):
                 await asyncio.to_thread(self._cache.set, key, "1", _PROXY_VALIDATION_TTL_SEC)
         return True
+
+    async def revalidate_proxy(self) -> bool:
+        """Re-runs the proxy check past the cache, once per browser, and drops a proxy that fails it."""
+        if self.proxy is not None and not self.proxy_revalidated:
+            self.proxy_revalidated = True
+            if not await self._validate_proxy(self.proxy, use_cache=False):
+                self.proxy = None
+                self.has_proxy = False
+        return self.has_proxy
 
     @retry(
         stop=stop_after_attempt(3),
