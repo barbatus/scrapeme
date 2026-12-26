@@ -26,7 +26,7 @@ READY_TIMEOUT = 60  # seconds
 
 class CreateSessionRequest(BaseModel):
     url: str | None = None
-    use_proxy: bool = True  # Evomi residential, sticky for the session's lifetime
+    use_proxy: bool = True
     # Exit IPs from this country (ISO 3166 alpha-2, e.g. "PL"); any country if unset.
     proxy_country: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
 
