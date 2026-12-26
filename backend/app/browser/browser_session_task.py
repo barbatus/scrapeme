@@ -28,9 +28,11 @@ logger = logging.getLogger(__name__)
 CDP_HOST = os.environ.get("CDP_SESSION_HOST") or os.environ.get("HOSTNAME", "localhost")
 
 
-# No acks_late: if the worker dies the browser state is gone, and redelivery
-# would hand the client a blank tab under the same session id.
-@sessions_app.task(name="app.browser.browser_session_task.open_browser_session")
+# Acknowledged at the start, unlike other tasks: if the worker dies the browser
+# state is gone, and redelivery would hand the client a blank tab under the same
+# session id. Also, RabbitMQ closes the channel of a consumer that holds a
+# message for 30 minutes, and the worker then takes no new sessions.
+@sessions_app.task(name="app.browser.browser_session_task.open_browser_session", acks_late=False)
 def open_browser_session(
     session_id: str,
     url: str | None = None,
