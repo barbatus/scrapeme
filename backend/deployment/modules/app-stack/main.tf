@@ -168,6 +168,12 @@ resource "kubernetes_secret" "ghcr" {
   }
 }
 
+# Shared secret between session workers (Foxbridge) and the CDP gateway.
+resource "random_password" "foxbridge_token" {
+  length  = 40
+  special = false
+}
+
 # ConfigMap
 resource "kubernetes_config_map" "pipeline_config" {
   metadata {
@@ -199,6 +205,9 @@ resource "kubernetes_config_map" "pipeline_config" {
     CDP_URL                = var.cdp_url
     SENTRY_DSN             = var.sentry_dsn
     LOGFIRE_TOKEN          = var.logfire_token
+    FOXBRIDGE_TOKEN        = random_password.foxbridge_token.result
+    API_INTERNAL_URL       = "http://scrapeme-api"
+    GATEWAY_PUBLIC_URL     = "ws://scrapeme-${var.env_prefix}-api.${var.lb_ip}.sslip.io"
   }
 }
 
@@ -301,6 +310,39 @@ module "scrape_worker" {
   memory_limit       = "4.2Gi"
   node_selector      = var.scraper_node_selector
   install_monitoring = var.install_monitoring
+}
+
+# Session Worker (browser pods: Foxbridge + Camoufox, one context per session)
+module "session_worker" {
+  source             = "../worker"
+  namespace          = module.namespace.name
+  image              = var.image
+  name               = "session"
+  celery_app         = "app.pipeline.worker:sessions_app"
+  pool               = "threads"
+  concurrency        = 5
+  queues             = "browser-session"
+  beat_enabled       = false
+  config_map_name    = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret  = kubernetes_secret.ghcr.metadata[0].name
+  cpu_request        = "1" # shares scraper nodes with zysk; bursts to the limit when idle
+  cpu_limit          = "3"
+  memory_request     = "2Gi"
+  memory_limit       = "4Gi"
+  node_selector      = var.scraper_node_selector
+  install_monitoring = var.install_monitoring
+  # The gateway reaches each pod's Foxbridge directly by IP.
+  pod_ip_env = "CDP_SESSION_HOST"
+}
+
+# CDP Gateway
+module "gateway" {
+  source            = "../gateway"
+  namespace         = module.namespace.name
+  image             = var.image
+  config_map_name   = kubernetes_config_map.pipeline_config.metadata[0].name
+  image_pull_secret = kubernetes_secret.ghcr.metadata[0].name
+  node_selector     = var.node_selector
 }
 
 # KEDA
