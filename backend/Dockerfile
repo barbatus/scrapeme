@@ -5,7 +5,7 @@
 FROM golang:1.26-bookworm AS foxbridge
 
 ARG FOXBRIDGE_REPO=https://github.com/barbatus/foxbridge.git
-ARG FOXBRIDGE_REF=e8f056313fa94571c10d50e911443b572b1db982
+ARG FOXBRIDGE_REF=c40a76ca88923c79eccf95957a1baf46a974c33a
 RUN git init -q /src && cd /src \
     && git fetch -q --depth 1 ${FOXBRIDGE_REPO} ${FOXBRIDGE_REF} \
     && git checkout -q FETCH_HEAD \
