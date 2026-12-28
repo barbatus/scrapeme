@@ -77,6 +77,12 @@ variable "install_monitoring" {
   default = false
 }
 
+variable "pod_ip_env" {
+  type        = string
+  default     = ""
+  description = "If set, expose the pod's IP in this env var (session workers register it as their CDP address)"
+}
+
 locals {
   beat_flag = var.beat_enabled ? "-B" : ""
   command = [
@@ -143,6 +149,18 @@ resource "kubernetes_deployment" "worker" {
             content {
               name  = "PROMETHEUS_MULTIPROC_DIR"
               value = "/tmp/prometheus_multiproc"
+            }
+          }
+
+          dynamic "env" {
+            for_each = var.pod_ip_env != "" ? [1] : []
+            content {
+              name = var.pod_ip_env
+              value_from {
+                field_ref {
+                  field_path = "status.podIP"
+                }
+              }
             }
           }
 

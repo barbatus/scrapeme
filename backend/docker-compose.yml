@@ -123,6 +123,20 @@ services:
       redis:
         condition: service_healthy
 
+  # Public entry for CDP clients; relays to the session worker's Foxbridge.
+  gateway:
+    build: .
+    command: python -m app.gateway
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      FOXBRIDGE_TOKEN: ${FOXBRIDGE_TOKEN:-dev-foxbridge-token}
+    ports:
+      - "9223:9223"
+    volumes:
+      - .:/app
+    depends_on:
+      - api
+
   worker-agent:
     build: .
     command: >

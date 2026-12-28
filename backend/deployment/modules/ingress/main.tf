@@ -35,6 +35,21 @@ resource "kubernetes_ingress_v1" "api" {
       host = "scrapeme-${var.env_prefix}-api.${var.lb_ip}.sslip.io"
 
       http {
+        # Browser-session WebSockets go to the CDP gateway, not the API.
+        path {
+          path      = "/sessions/"
+          path_type = "Prefix"
+
+          backend {
+            service {
+              name = "scrapeme-gateway"
+              port {
+                number = 9223
+              }
+            }
+          }
+        }
+
         path {
           path      = "/"
           path_type = "Prefix"
